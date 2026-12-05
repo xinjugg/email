@@ -1,0 +1,77 @@
+@echo off
+setlocal enabledelayedexpansion
+cd /d "%~dp0"
+
+echo.
+echo ============================================================
+echo   Sync to GitHub : https://github.com/xinjugg/email
+echo ============================================================
+echo.
+
+rem --- Force openssl TLS backend (this machine's schannel has cert issues) ---
+git config http.sslBackend openssl >nul 2>&1
+
+rem --- Safety: never allow secrets to be tracked ---
+git ls-files | findstr /I /C:"bot_config.json" /C:"bot_results" >nul 2>&1
+if not errorlevel 1 (
+  echo [SECURITY] bot_config.json or bot_results is tracked by git!
+  echo Fix it before syncing:
+  echo     git rm --cached telegram/bot_config.json
+  echo     git rm -r --cached telegram/bot_results
+  echo.
+  pause
+  exit /b 1
+)
+
+rem --- Check whether there is anything to do ---
+set "HASCHANGE=0"
+for /f "delims=" %%L in ('git status --porcelain') do set "HASCHANGE=1"
+
+if "!HASCHANGE!"=="0" (
+  git status -sb | findstr /C:"ahead" >nul 2>&1
+  if errorlevel 1 (
+    echo [OK] Nothing to do, already up to date.
+    echo.
+    pause
+    exit /b 0
+  )
+  echo [INFO] No new changes, but local commits are not pushed yet.
+  goto push
+)
+
+echo [1/3] Staging changes...
+git add -A
+if errorlevel 1 goto fail
+
+echo [2/3] Creating commit...
+if "%~1"=="" (
+  set "MSG=chore: sync %DATE% %TIME%"
+) else (
+  set "MSG=%*"
+)
+git commit -m "!MSG!"
+if errorlevel 1 (
+  echo [WARN] Nothing committed, continuing to push anyway.
+)
+
+:push
+echo [3/3] Pushing to origin/main...
+git push -u origin main
+if errorlevel 1 goto fail
+
+echo.
+echo [OK] Synced successfully.
+git log --oneline -3
+echo.
+pause
+exit /b 0
+
+:fail
+echo.
+echo [ERROR] Sync failed. See messages above.
+echo   - If it asks for credentials: username = your GitHub name,
+echo     password = a Personal Access Token (not your account password).
+echo   - Make sure https://github.com/xinjugg/email exists and is not empty.
+echo.
+pause
+exit /b 1
