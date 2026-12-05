@@ -14,11 +14,14 @@ email-code-monitor\
 │
 ├── telegram\                  Telegram Bot 版
 │   ├── telegram_bot.py        机器人主程序
-│   ├── bot_config.json        token 与权限配置
+│   ├── bot_config.example.json  配置模板（复制成 bot_config.json 再填 token）
+│   ├── bot_config.json        token 与权限配置（本地私有，不进 Git）
 │   ├── start_bot.bat          启动器
 │   └── bot_results\           导出结果（自动生成）
 │
-└── README_邮箱接码监控.md      本说明
+├── sync_to_github.bat         一键提交并推送到 GitHub
+├── README_邮箱接码监控.md      本说明
+└── .gitignore                 排除 token、结果文件等敏感内容
 ```
 
 三种用法，接码逻辑完全一致：
@@ -505,6 +508,56 @@ python email_code_monitor.py accounts.txt --once
 | 文件 | 用途 |
 |---|---|
 | `telegram\telegram_bot.py` | 机器人主程序 |
-| `telegram\bot_config.json` | 机器人配置（token、分享模式、权限上限） |
+| `telegram\bot_config.example.json` | 配置模板（复制成 `bot_config.json` 再填 token） |
+| `telegram\bot_config.json` | 机器人配置（本地私有，已被 .gitignore 排除） |
 | `telegram\start_bot.bat` | 启动器（未填 token 时会自动打开配置） |
 | `telegram\bot_results\` | 导出/导出的结果文件（运行后自动生成） |
+
+---
+
+## 同步到 GitHub
+
+仓库地址：<https://github.com/xinjugg/email>
+
+### 第一次推送
+
+远程已配置好（`origin` 指向上面的仓库，分支 `main`）。在 GitHub 上把仓库建好后，
+在本文件夹里执行一次：
+
+```bat
+git push -u origin main
+```
+
+会提示输入账号：用户名填 `xinjugg`，**密码填 Personal Access Token**（不是登录密码）。
+token 在 GitHub → Settings → Developer settings → Personal access tokens 生成，
+勾选 `repo` 权限即可。Windows 的 Git 凭据管理器会记住它，之后不用再输。
+
+### 以后的同步
+
+直接双击 `sync_to_github.bat`，它会自动完成：检查敏感文件 → `git add` →
+提交（可用参数自定义说明）→ 推送。
+
+```bat
+:: 带自定义提交说明
+sync_to_github.bat fix: 修复串行暂停问题
+```
+
+也可以继续用常规 git 命令，两者不冲突。
+
+### 哪些文件不会上传
+
+`.gitignore` 已排除以下内容，**它们只存在你本地**：
+
+| 排除项 | 原因 |
+|---|---|
+| `telegram\bot_config.json` | 含真实 Bot token 和所有用户 chat id |
+| `telegram\bot_results\` | 接码结果，含邮箱与验证码 |
+| `code_result_*.csv/.txt` | 同上 |
+| `__pycache__\`、`*.log` | 编译缓存与临时文件 |
+
+> ⚠️ **token 泄露 = 机器人被接管**。首次提交前我已确认这些文件没有被跟踪。
+> 如果以后你手动 `git add -f` 加了进去，请立刻到 BotFather 用 `/revoke` 换 token，
+> 并用 `git rm --cached` 移除。
+>
+> 别人克隆这个仓库后，需要自己复制 `bot_config.example.json` 成 `bot_config.json`
+> 并填入自己的 token 才能运行。
