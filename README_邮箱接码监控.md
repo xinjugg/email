@@ -561,5 +561,3 @@ sync_to_github.bat fix: 修复串行暂停问题
 >
 > 别人克隆这个仓库后，需要自己复制 `bot_config.example.json` 成 `bot_config.json`
 > 并填入自己的 token 才能运行。
-
-<!-- sync test 2026-12-05 -->
