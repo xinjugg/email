@@ -28,14 +28,26 @@ set "HASCHANGE=0"
 for /f "delims=" %%L in ('git status --porcelain') do set "HASCHANGE=1"
 
 if "!HASCHANGE!"=="0" (
-  git status -sb | findstr /C:"ahead" >nul 2>&1
-  if errorlevel 1 (
+  rem --- Nothing staged: still need to push if local is ahead or upstream missing ---
+  set "NEEDPUSH=0"
+
+  rem No upstream configured yet -> must push
+  git rev-parse --abbrev-ref --symbolic-full-name @{u} >nul 2>&1
+  if errorlevel 1 set "NEEDPUSH=1"
+
+  rem Local ahead of remote -> must push
+  if "!NEEDPUSH!"=="0" (
+    git status -sb | findstr /C:"ahead" >nul 2>&1
+    if not errorlevel 1 set "NEEDPUSH=1"
+  )
+
+  if "!NEEDPUSH!"=="0" (
     echo [OK] Nothing to do, already up to date.
     echo.
     pause
     exit /b 0
   )
-  echo [INFO] No new changes, but local commits are not pushed yet.
+  echo [INFO] No new file changes, but local commits still need pushing.
   goto push
 )
 
