@@ -1,0 +1,13 @@
+# 统一换行符：仓库内存 LF，检出时按平台/类型转换
+* text=auto
+
+# Windows 批处理必须用 CRLF，否则 cmd 解析 goto/label 可能出错
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 脚本与网页保持 LF
+*.py text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.gitignore text eol=lf

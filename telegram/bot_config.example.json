@@ -1,0 +1,29 @@
+{
+  "token": "PUT_YOUR_BOT_TOKEN_HERE",
+  "api_base": "https://api.telegram.org",
+  "owner_chat_id": null,
+
+  "share_mode": "owner_only",
+  "invite_codes": {},
+  "users": {},
+  "blocked_chat_ids": [],
+  "pending_approvals": {},
+
+  "limits": {
+    "max_accounts": 50,
+    "max_runs_per_day": 10,
+    "max_concurrent": 8,
+    "min_interval": 2,
+    "allow_param_set": false,
+    "allow_export": true,
+    "allow_auto_forward": false
+  },
+
+  "defaults": {
+    "interval": 5,
+    "workers": 8,
+    "start_at": 1,
+    "request_timeout": 20,
+    "max_errors": 0
+  }
+}
