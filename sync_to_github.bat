@@ -80,9 +80,18 @@ exit /b 0
 :fail
 echo.
 echo [ERROR] Sync failed. See messages above.
-echo   - If it asks for credentials: username = your GitHub name,
-echo     password = a Personal Access Token (not your account password).
-echo   - Make sure https://github.com/xinjugg/email exists and is not empty.
+echo.
+echo   If it says "could not read Username" or asks for credentials:
+echo     - Windows: a Git Credential Manager window should pop up.
+echo       Username = your GitHub name, password = a Personal Access Token.
+echo     - If no window appears, run this once to store the token:
+echo         git config --global credential.helper manager
+echo         git push -u origin main
+echo.
+echo   If it says "unable to access ... schannel":
+echo     this script already forces the openssl backend; run again.
+echo.
+echo   Make sure https://github.com/xinjugg/email exists.
 echo.
 pause
 exit /b 1
