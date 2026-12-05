@@ -56,12 +56,11 @@ git add -A
 if errorlevel 1 goto fail
 
 echo [2/3] Creating commit...
-if "%~1"=="" (
-  set "MSG=chore: sync %DATE% %TIME%"
-) else (
-  set "MSG=%*"
-)
-git commit -m "!MSG!"
+rem %* keeps the quotes the user typed, so strip them before building -m
+set "MSG=%*"
+if not defined MSG set "MSG=chore: sync %DATE% %TIME%"
+set "MSG=%MSG:"=%"
+git commit -m "%MSG%"
 if errorlevel 1 (
   echo [WARN] Nothing committed, continuing to push anyway.
 )
