@@ -28,3 +28,7 @@ Desktop.ini
 *.log
 *.tmp
 _dry*.bat
+
+# ---- 本地测试脚本 ----
+_t_*.js
+_t_*.py
