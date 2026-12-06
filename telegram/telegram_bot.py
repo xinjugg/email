@@ -114,7 +114,7 @@ DEFAULT_CONFIG = {
 USER_COMMANDS = {
     "start", "help", "myid", "add",
     "list", "run", "status", "skip", "stop",
-    "codes", "export", "clear",
+    "codes", "export", "clear", "refetch",
 }
 # 其中还需要二次校验的
 OWNER_ONLY_COMMANDS = {
@@ -137,12 +137,21 @@ HELP_TEXT = """<b>邮箱接码监控机器人</b>
 /status  看进度
 /skip    跳过当前邮箱（串行）
 /stop    停止
+🔄 重取验证码  按钮：对已收到码的邮箱重新获取
 
-<b>4. 结果</b>
+<b>4. 重新获取验证码</b>
+已收到码的邮箱后续可能还需要新码：
+/refetch        列出可选邮箱
+/refetch 3      直接重取第 3 个
+- 串行模式：自动跳到该邮箱，取到新码后回到原进度继续
+- 并发模式：直接加进队列，不影响其他邮箱
+- 新码必须与旧码不同，且连续两次读到一致才算成功
+
+<b>5. 结果</b>
 /codes   看已收到的验证码
 /export  导出 CSV 文件
 
-<b>5. 参数</b>
+<b>6. 参数</b>
 /set 间隔 3      轮询间隔（秒）
 /set 并发 16     并发数
 /set 起始 5      串行从第 5 个开始
@@ -163,12 +172,19 @@ USER_HELP_TEXT = """<b>邮箱接码机器人</b>
 
 <b>3. 运行中</b>
 /status  看进度　/skip  跳过当前　/stop  停止
+🔄 重取验证码  按钮：对已收到码的邮箱再取一次
 
-<b>4. 结果</b>
+<b>4. 重新获取验证码</b>
+/refetch      列出已收到码的邮箱
+/refetch 3    直接重取第 3 个
+串行模式会自动跳过去，取到新码后回到原进度继续；
+并发模式直接加入队列，不影响其他邮箱。
+
+<b>5. 结果</b>
 /codes   看验证码
 /export  导出 CSV
 
-<b>5. 其它</b>
+<b>6. 其它</b>
 /list    查看已导入账号
 /clear   清空本次账号
 /myid    查看自己的 ID
@@ -357,6 +373,7 @@ class Bot:
             {"command": "skip", "description": "跳过当前邮箱"},
             {"command": "stop", "description": "停止接码"},
             {"command": "codes", "description": "查看已收到的验证码"},
+            {"command": "refetch", "description": "对已收到码的邮箱重新获取验证码"},
             {"command": "export", "description": "导出结果文件"},
             {"command": "list", "description": "查看已导入账号"},
             {"command": "myid", "description": "查看自己的 ID"},
@@ -414,6 +431,10 @@ class ChatSession:
     writer: object = None
     total: int = 0
     finished: bool = False
+
+    # 重新获取验证码
+    refetch_req: tuple | None = None      # 串行模式：待处理的跳转请求 (索引, 旧码)
+    refetch_busy: set = field(default_factory=set)   # 正在重取的账号索引
 
     def pending(self):
         return [a for a in self.accounts if not a.done]
@@ -803,6 +824,19 @@ class CodeBot:
         elif cmd == "codes":
             self.cmd_codes(sess, reply_to)
 
+        elif cmd == "refetch":
+            # /refetch        → 弹出可选的邮箱列表
+            # /refetch 3      → 直接对第 3 个邮箱重取
+            if args:
+                try:
+                    n = int(args[0])
+                except ValueError:
+                    self.bot.send(chat_id, "用法：/refetch 或 /refetch 序号", reply_to=reply_to)
+                    return
+                self.do_refetch(sess, n - 1, reply_to)
+            else:
+                self.cmd_refetch_menu(sess, reply_to)
+
         elif cmd == "export":
             if not is_owner and not self.user_limits().get("allow_export", True):
                 self.bot.send(chat_id, "⛔ 当前设置不允许导出，请联系管理员。", reply_to=reply_to)
@@ -1188,6 +1222,31 @@ class CodeBot:
             return
         self.bot.send(sess.chat_id, self.status_text(sess), reply_to=reply_to)
 
+    def cmd_refetch_menu(self, sess: ChatSession, reply_to=None) -> None:
+        """列出已收到验证码的邮箱，供用户选择重新获取。"""
+        picked = [(i, a) for i, a in enumerate(sess.accounts)
+                  if a.code and a.status in ("received", "pending", "waiting", "timeout")]
+        if not picked:
+            self.bot.send(sess.chat_id,
+                          "还没有收到过验证码的邮箱，无法重新获取。", reply_to=reply_to)
+            return
+
+        lines = [f"<b>🔄 选择要重新获取验证码的邮箱</b>（共 {len(picked)} 个）", ""]
+        rows = []
+        for i, a in picked[:30]:
+            idx = sess.accounts.index(a)
+            lines.append(f"{idx + 1}. {esc(a.email)} → <code>{esc(a.code)}</code>")
+            rows.append([{
+                "text": f"{idx + 1}. {a.email[:30]}  [{a.code}]",
+                "callback_data": f"ref:{idx}",
+            }])
+        if len(picked) > 30:
+            lines.append(f"… 其余 {len(picked) - 30} 个未列出")
+        lines.append("")
+        lines.append("点下面的按钮即可重新获取；新码必须与旧码不同才算成功。")
+        self.bot.send(sess.chat_id, "\n".join(lines),
+                      markup={"inline_keyboard": rows}, reply_to=reply_to)
+
     def cmd_codes(self, sess: ChatSession, reply_to) -> None:
         recv = sess.received()
         if not recv:
@@ -1337,6 +1396,16 @@ class CodeBot:
         elif data == "codes":
             self.bot.answer_callback(cb_id)
             self.cmd_codes(sess, None)
+        elif data == "refmenu":
+            self.bot.answer_callback(cb_id)
+            self.cmd_refetch_menu(sess, None)
+        elif data.startswith("ref:"):
+            self.bot.answer_callback(cb_id, "正在安排重新获取")
+            try:
+                idx = int(data.split(":", 1)[1])
+            except ValueError:
+                return
+            self.do_refetch(sess, idx, None)
         elif data == "list":
             self.bot.answer_callback(cb_id)
             self.cmd_list(sess, None)
@@ -1391,10 +1460,13 @@ class CodeBot:
         if sess.mode == "seq":
             return {"inline_keyboard": [[
                 {"text": "↷ 跳过当前", "callback_data": "skip"},
+                {"text": "🔄 重取验证码", "callback_data": "refmenu"},
+            ], [
                 {"text": "⏸ 暂停", "callback_data": "stop"},
                 {"text": "📊 进度", "callback_data": "status"},
             ]]}
         return {"inline_keyboard": [[
+            {"text": "🔄 重取验证码", "callback_data": "refmenu"},
             {"text": "⏸ 暂停", "callback_data": "stop"},
             {"text": "📊 进度", "callback_data": "status"},
         ]]}
@@ -1515,6 +1587,188 @@ class CodeBot:
             lines.append(f"剩余 {left} 个账号继续")
         self.bot.send(sess.chat_id, "\n".join(lines))
 
+    # -- 重新获取验证码 ---------------------------------------------------
+    #
+    # 语义：某个邮箱已经拿到过验证码，但后续可能还需要新码。
+    # 重新获取必须取到与旧码不同的码；为了排除接口抖动/缓存导致误判，
+    # 还要「连续两次读到同一个新码」才确认成功（即校验两次）。
+    # 探测走独立函数，不修改账号原有的显示状态。
+
+    def _probe_code(self, acc, timeout: float) -> tuple[str, str]:
+        """探测一次邮箱，返回 (code, state)。
+
+        state: "ok" 拿到码 / "waiting" 还没收到 / "invalid" 邮箱失效 / "error" 请求失败
+        不修改 acc 的 status/note，避免影响界面显示。
+        """
+        status, text, err = core.http_get(acc.url, timeout)
+        if err:
+            return "", "error"
+        payload = core.parse_json(text)
+        if not isinstance(payload, dict):
+            return "", "error"
+        if core.is_invalid(payload):
+            return "", "invalid"
+        code = core.extract_code(payload)
+        if code:
+            return code, "ok"
+        return "", "waiting"
+
+    def _confirm_new_code(self, sess: ChatSession, acc, old_code: str,
+                          idx: int, deadline: float) -> tuple[bool, str, str]:
+        """轮询直到确认新码。返回 (成功, 新码, 失败原因)。"""
+        seen = ""   # 上一次看到的新码
+        last_state = "waiting"
+        while not sess.stop_evt.is_set() and time.time() < deadline:
+            code, state = self._probe_code(acc, sess.request_timeout)
+            last_state = state
+            if state == "invalid":
+                return False, "", "邮箱已失效"
+            if state == "ok":
+                if code == old_code:
+                    # 还是旧码，继续等新邮件
+                    seen = ""
+                elif code == seen:
+                    # 连续两次读到同一个新码 → 确认
+                    return True, code, ""
+                else:
+                    # 第一次看到这个新码，记下来等下一次确认
+                    seen = code
+            # 分段等待，便于响应停止
+            waited = 0.0
+            while waited < sess.interval:
+                if sess.stop_evt.is_set():
+                    break
+                time.sleep(min(0.25, sess.interval - waited))
+                waited += 0.25
+        if sess.stop_evt.is_set():
+            return False, "", "已停止"
+        return False, "", f"超时（最后状态：{last_state}）"
+
+    def do_refetch(self, sess: ChatSession, idx: int, reply_to=None) -> None:
+        """对指定账号重新获取验证码。
+
+        串行模式正在运行：交给主循环处理——跳到该邮箱重取，完成后回到原进度。
+        并发模式运行中 / 空闲：开独立线程，不影响其他账号。
+        """
+        if idx < 0 or idx >= len(sess.accounts):
+            self.bot.send(sess.chat_id, "账号不存在。", reply_to=reply_to)
+            return
+
+        acc = sess.accounts[idx]
+        if not acc.code:
+            self.bot.send(
+                sess.chat_id,
+                f"⚠️ <code>{esc(acc.email)}</code> 还没有收到过验证码，"
+                "直接用 /run 正常接码即可。",
+                reply_to=reply_to,
+            )
+            return
+
+        if sess.running and sess.mode == "seq":
+            sess.refetch_req = (idx, acc.code)
+            self.bot.send(
+                sess.chat_id,
+                f"🔄 已安排重新获取 <code>{esc(acc.email)}</code>\n"
+                "当前邮箱处理完这一步后自动跳过去，取到新码再回到原进度。",
+                reply_to=reply_to,
+            )
+            return
+
+        if idx in sess.refetch_busy:
+            self.bot.send(sess.chat_id, "这个邮箱正在重新获取中，请稍候。", reply_to=reply_to)
+            return
+
+        sess.refetch_busy.add(idx)
+        threading.Thread(
+            target=self._refetch_worker, args=(sess, idx),
+            name=f"refetch-{sess.chat_id}-{idx}", daemon=True,
+        ).start()
+
+    def _refetch_worker(self, sess: ChatSession, idx: int) -> None:
+        """独立线程：并发模式或空闲时使用。"""
+        acc = sess.accounts[idx]
+        old = acc.code or ""
+        try:
+            self.bot.send(
+                sess.chat_id,
+                f"🔄 正在重新获取 <code>{esc(acc.email)}</code> 的验证码…\n"
+                f"旧码 <code>{esc(old)}</code>，需取到不同的新码。",
+            )
+            ok, new_code, why = self._confirm_new_code(
+                sess, acc, old, idx, time.time() + 3600)
+            if ok:
+                self._apply_new_code(sess, acc, new_code, old)
+            elif why:
+                self.bot.send(sess.chat_id,
+                              f"⚠️ <code>{esc(acc.email)}</code> 重新获取未完成：{esc(why)}")
+        except Exception:
+            log("重新获取异常：\n" + traceback.format_exc())
+            self.bot.send(sess.chat_id, "重新获取过程出错，详情见服务器日志。")
+        finally:
+            sess.refetch_busy.discard(idx)
+
+    def _apply_new_code(self, sess: ChatSession, acc, new_code: str, old_code: str) -> None:
+        """确认新码后落库并推送。"""
+        acc.code = new_code
+        acc.status = "received"
+        acc.note = "重新获取"
+        sess.last_push[acc.email] = new_code
+        self.bot.send(
+            sess.chat_id,
+            "🔔 <b>重新获取到新验证码</b>\n"
+            f"邮箱：<code>{esc(acc.email)}</code>\n"
+            f"新验证码：<code>{esc(new_code)}</code>\n"
+            f"（旧码 <code>{esc(old_code)}</code> 已替换）",
+        )
+        try:
+            if sess.writer:
+                sess.writer.write_all(sess.accounts)
+        except Exception as exc:
+            log(f"写结果失败：{exc}")
+
+    def _handle_refetch_req(self, sess: ChatSession) -> None:
+        """串行主循环：跳转重取，完成后恢复原进度。"""
+        req = sess.refetch_req
+        if not req:
+            return
+        sess.refetch_req = None
+        idx, old_code = req
+        if idx < 0 or idx >= len(sess.accounts):
+            return
+        target = sess.accounts[idx]
+        cur = self.current_account(sess)
+
+        resume_acc = cur
+        resume_state = (cur.status, cur.note) if cur is not None else None
+        if cur is not None:
+            cur.status = "pending"
+            cur.note = "重取验证码中"
+
+        self.bot.send(
+            sess.chat_id,
+            f"🔄 跳转到 <code>{esc(target.email)}</code> 重新获取验证码…\n"
+            f"旧码 <code>{esc(old_code)}</code>，需取到不同的新码。",
+        )
+
+        ok, new_code, why = self._confirm_new_code(
+            sess, target, old_code, idx, time.time() + 3600)
+        if ok:
+            self._apply_new_code(sess, target, new_code, old_code)
+        elif why and why != "已停止":
+            self.bot.send(sess.chat_id,
+                          f"⚠️ <code>{esc(target.email)}</code> 重新获取未完成：{esc(why)}")
+
+        # 恢复原来的邮箱继续
+        if resume_acc is not None and resume_state is not None:
+            if not resume_acc.done:
+                resume_acc.status, resume_acc.note = resume_state
+            if not sess.stop_evt.is_set():
+                self.bot.send(
+                    sess.chat_id,
+                    f"↩ 已回到 <code>{esc(resume_acc.email)}</code> 继续接码。",
+                )
+        self._update_status(sess)
+
     def _run_seq(self, sess: ChatSession) -> None:
         start = max(0, min(sess.start_at - 1, len(sess.accounts) - 1))
         for idx in range(start, len(sess.accounts)):
@@ -1545,6 +1799,16 @@ class CodeBot:
                                       f"↷ 已跳过：<code>{esc(acc.email)}</code>")
                     break
 
+                # 有重取请求：跳过去处理，完成后回到本例继续
+                if sess.refetch_req is not None:
+                    self._handle_refetch_req(sess)
+                    if sess.stop_evt.is_set():
+                        break
+                    # 恢复后继续轮询当前邮箱
+                    if acc.done:
+                        break
+                    continue
+
                 core.poll_one(acc, sess.request_timeout)
                 if acc.status == "received":
                     self._push_code(sess, acc)
@@ -1560,10 +1824,11 @@ class CodeBot:
                 if acc.status == "waiting":
                     self._update_status(sess)
 
-                # 分段等待，便于及时响应跳过/停止
+                # 分段等待，便于及时响应跳过/停止/重取
                 waited = 0.0
                 while waited < sess.interval:
-                    if sess.stop_evt.is_set() or sess.skip_evt.is_set():
+                    if (sess.stop_evt.is_set() or sess.skip_evt.is_set()
+                            or sess.refetch_req is not None):
                         break
                     time.sleep(min(0.25, sess.interval - waited))
                     waited += 0.25
@@ -1661,6 +1926,10 @@ class CodeBot:
             {"text": "📋 全部验证码", "callback_data": "codes"},
             {"text": "📊 账号状态", "callback_data": "list"},
         ])
+        if recv:
+            buttons.append([
+                {"text": "🔄 重新获取验证码", "callback_data": "refmenu"},
+            ])
         self.bot.send(sess.chat_id, "\n".join(lines),
                       markup={"inline_keyboard": buttons})
 
