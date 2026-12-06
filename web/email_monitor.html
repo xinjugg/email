@@ -88,6 +88,13 @@
   .badge.invalid{background:#3a1f24; color:#ff8b8b; border:1px solid #5c2a30}
   .badge.error,.badge.timeout{background:var(--red-bg); color:var(--red)}
   .code{font-family:Consolas,monospace; font-size:16px; font-weight:700; color:var(--green); letter-spacing:1.1px}
+  .badge.refetching{background:#2a1f3d; color:var(--purple)}
+  button.mini{
+    padding:3px 8px; font-size:11px; border-radius:6px; line-height:1.4;
+  }
+  button.mini.re{background:#1b2a3d; border-color:#2f4a66; color:#8cc4ff}
+  button.mini.re:hover:not(:disabled){background:#24405e; border-color:#3f6a92}
+  button.mini:disabled{opacity:.3; cursor:not-allowed}
   .muted{color:var(--dim2); font-size:11px}
   .tablebox{max-height:calc(100vh - 430px); min-height:220px; overflow:auto; border:1px solid var(--border); border-radius:9px}
   .logbox{
@@ -194,10 +201,11 @@
             <th style="width:80px">尝试</th>
             <th style="width:150px">到件时间</th>
             <th style="width:150px">备注</th>
+            <th style="width:74px">操作</th>
           </tr>
         </thead>
         <tbody id="tbody">
-          <tr><td colspan="7" style="text-align:center; padding:34px; color:var(--dim2)">还没有账号，先在左侧粘贴或导入</td></tr>
+          <tr><td colspan="8" style="text-align:center; padding:34px; color:var(--dim2)">还没有账号，先在左侧粘贴或导入</td></tr>
         </tbody>
       </table>
     </div>
@@ -371,7 +379,9 @@ const state = {
   startedAt: 0,
   deadline: 0,
   flashSet: new Set(),
-  timerId: null
+  timerId: null,
+  refetchReq: null,        // 串行模式：待处理的跳转重取 {idx, oldCode}
+  refetchBusy: new Set()   // 正在重取的账号索引
 };
 
 /* ============================ 日志 ============================ */
@@ -443,7 +453,7 @@ function renderStats() {
 function renderTable() {
   const tbody = $('tbody');
   if (!state.accounts.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:34px; color:var(--dim2)">还没有账号，先在左侧粘贴或导入</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:34px; color:var(--dim2)">还没有账号，先在左侧粘贴或导入</td></tr>';
     return;
   }
   const html = state.accounts.map((a, i) => {
@@ -451,6 +461,10 @@ function renderTable() {
     const flash = state.flashSet.has(a.id) ? ' flash' : '';
     const note = a.note ? escapeHtml(a.note) : '';
     const codeHtml = a.code ? `<span class="code">${escapeHtml(a.code)}</span>` : '<span class="muted">—</span>';
+    const busy = state.refetchBusy.has(i);
+    const canRefetch = !!a.code && !busy;
+    const tip = busy ? '正在重取…' : (a.code ? '重新获取验证码（需与旧码不同）' : '还没有收到过验证码');
+    const btn = `<button class="mini re" data-refetch="${i}" ${canRefetch ? '' : 'disabled'} title="${tip}">${busy ? '…' : '🔄 重取'}</button>`;
     return `<tr class="${(cur + flash).trim()}">
       <td class="muted">${i + 1}</td>
       <td>
@@ -462,6 +476,7 @@ function renderTable() {
       <td class="muted">${a.attempts}</td>
       <td class="muted">${escapeHtml(a.receiveTime || '')}</td>
       <td class="muted">${note}</td>
+      <td>${btn}</td>
     </tr>`;
   }).join('');
   tbody.innerHTML = html;
@@ -561,6 +576,165 @@ async function pollOne(a) {
   }
 }
 
+/* ============================ 重新获取验证码 ============================
+ *
+ * 已收到码的邮箱后续可能还需要新码。重取时必须拿到与旧码不同的码，
+ * 且连续两次读到同一个新码才算确认（排除接口缓存/抖动导致的误判）。
+ * 探测走 probeCode，不修改账号原有显示状态。
+ */
+
+async function probeCode(a) {
+  const reqTimeoutMs = Math.max(3, Number($('reqTimeout').value) || 20) * 1000;
+  const ctrl = new AbortController();
+  const killTimer = setTimeout(() => ctrl.abort(), reqTimeoutMs);
+  try {
+    const res = await fetch(a.url, { signal: ctrl.signal, cache: 'no-store' });
+    const text = await res.text();
+    if (!res.ok) return { state: 'error' };
+    let payload = null;
+    try { payload = JSON.parse(text); }
+    catch (e) {
+      const s = text.indexOf('{'), e2 = text.lastIndexOf('}');
+      if (s !== -1 && e2 > s) {
+        try { payload = JSON.parse(text.slice(s, e2 + 1)); } catch (e3) { payload = null; }
+      }
+    }
+    if (!payload || typeof payload !== 'object') return { state: 'error' };
+    if (isInvalid(payload)) return { state: 'invalid' };
+    const code = extractCode(payload);
+    if (code) return { state: 'ok', code, receiveTime: receiveTime(payload) };
+    return { state: 'waiting' };
+  } catch (e) {
+    return { state: 'error' };
+  } finally {
+    clearTimeout(killTimer);
+  }
+}
+
+/** 轮询直到确认新码。返回 {ok, code, receiveTime, why} */
+async function confirmNewCode(a, oldCode, token, budgetMs) {
+  const intervalMs = Math.max(0.5, Number($('interval').value) || 5) * 1000;
+  const deadline = Date.now() + (budgetMs || 3600000);
+  let seen = '';
+  let lastState = 'waiting';
+
+  while (token === state.runToken && Date.now() < deadline) {
+    const r = await probeCode(a);
+    a.attempts++;
+    lastState = r.state;
+    if (r.state === 'invalid') return { ok: false, why: '邮箱已失效' };
+    if (r.state === 'ok') {
+      if (r.code === oldCode) {
+        seen = '';                       // 还是旧码，继续等新邮件
+      } else if (r.code === seen) {
+        return { ok: true, code: r.code, receiveTime: r.receiveTime };
+      } else {
+        seen = r.code;                   // 第一次看到，等下一次确认
+      }
+    }
+    // 分段等待，便于响应停止
+    let waited = 0;
+    while (waited < intervalMs) {
+      if (token !== state.runToken) return { ok: false, why: '已停止' };
+      await sleep(Math.min(150, intervalMs - waited));
+      waited += 150;
+    }
+    render();
+  }
+  if (token !== state.runToken) return { ok: false, why: '已停止' };
+  return { ok: false, why: '超时（最后状态：' + lastState + '）' };
+}
+
+function applyNewCode(a, newCode, oldCode, receiveTime) {
+  a.code = newCode;
+  a.status = 'received';
+  a.note = '重新获取';
+  if (receiveTime) a.receiveTime = receiveTime;
+  state.flashSet.add(a.id);
+  setTimeout(() => { state.flashSet.delete(a.id); }, 1600);
+  log('🔄 重新获取到新验证码  ' + a.email + '  →  ' + newCode + '（旧码 ' + oldCode + ' 已替换）', 'ok');
+  beep();
+  toast('重新获取成功：' + a.email + ' → ' + newCode, true);
+  render(); updateButtons();
+}
+
+function doRefetch(idx) {
+  const a = state.accounts[idx];
+  if (!a) return;
+  if (!a.code) { toast('这个邮箱还没有收到过验证码'); return; }
+  if (state.refetchBusy.has(idx)) { toast('正在重取中，请稍候'); return; }
+
+  const oldCode = a.code;
+  log('🔄 请求重新获取 ' + a.email + '（旧码 ' + oldCode + '）', 'info');
+
+  // 串行模式运行中：交给主循环跳转，处理完回到原进度
+  if (state.running && state.mode === 'seq') {
+    state.refetchReq = { idx, oldCode };
+    toast('已安排重取，当前邮箱处理完会自动跳转');
+    return;
+  }
+
+  // 并发模式 / 空闲：独立异步任务
+  state.refetchBusy.add(idx);
+  render();
+  (async () => {
+    const token = state.runToken;
+    try {
+      const r = await confirmNewCode(a, oldCode, token);
+      if (r.ok) applyNewCode(a, r.code, oldCode, r.receiveTime);
+      else if (r.why && r.why !== '已停止') {
+        log('⚠️ ' + a.email + ' 重新获取未完成：' + r.why, 'warn');
+        toast('重取未完成：' + a.email, false);
+      }
+    } finally {
+      state.refetchBusy.delete(idx);
+      render(); updateButtons();
+    }
+  })();
+}
+
+/** 串行主循环内：跳转到目标重取，完成后恢复原邮箱 */
+async function handleRefetchReq(token) {
+  const req = state.refetchReq;
+  if (!req) return;
+  state.refetchReq = null;
+  const { idx, oldCode } = req;
+  const target = state.accounts[idx];
+  if (!target) return;
+
+  const cur = (state.currentIdx >= 0) ? state.accounts[state.currentIdx] : null;
+  const curState = cur ? { status: cur.status, note: cur.note } : null;
+  if (cur) { cur.status = 'pending'; cur.note = '重取验证码中'; }
+
+  state.refetchBusy.add(idx);
+  log('🔄 跳转到 ' + target.email + ' 重新获取验证码（旧码 ' + oldCode + '）', 'info');
+  toast('正在重取：' + target.email);
+  render();
+
+  try {
+    const r = await confirmNewCode(target, oldCode, token);
+    if (token !== state.runToken) return;
+    if (r.ok) {
+      applyNewCode(target, r.code, oldCode, r.receiveTime);
+    } else if (r.why && r.why !== '已停止') {
+      log('⚠️ ' + target.email + ' 重新获取未完成：' + r.why, 'warn');
+      toast('重取未完成：' + target.email, false);
+    }
+  } finally {
+    state.refetchBusy.delete(idx);
+  }
+
+  // 恢复原来的邮箱继续接
+  if (cur && curState && !isDone(cur)) {
+    cur.status = curState.status;
+    cur.note = curState.note;
+    if (token === state.runToken) {
+      log('↩ 已回到 ' + cur.email + ' 继续接码', 'info');
+    }
+  }
+  render(); updateButtons();
+}
+
 /* ============================ 事件通知 ============================ */
 
 function announceReceived(a) {
@@ -608,6 +782,14 @@ async function runSequential(token) {
         break;
       }
 
+      // 有重取请求：跳转处理，完成后回来继续本例
+      if (state.refetchReq) {
+        await handleRefetchReq(token);
+        if (token !== state.runToken) return;
+        if (isDone(a)) break;
+        continue;
+      }
+
       await pollOne(a);
       render(); updateButtons();
 
@@ -627,12 +809,13 @@ async function runSequential(token) {
         log('… ' + a.email + ' 等待验证码（第 ' + a.attempts + ' 次）', '');
       }
 
-      // 分段等待，期间响应跳过/停止
+      // 分段等待，期间响应跳过/停止/重取
       const slice = 150;
       let waited = 0;
       while (waited < intervalMs) {
         if (token !== state.runToken) return;
         if (state.skipRequested) break;
+        if (state.refetchReq) break;
         if (state.deadline && Date.now() >= state.deadline) break;
         await sleep(Math.min(slice, intervalMs - waited));
         waited += slice;
@@ -696,6 +879,7 @@ async function startRun() {
   state.running = true;
   state.skipRequested = false;
   state.currentIdx = -1;
+  state.refetchReq = null;
   const token = ++state.runToken;
   state.startedAt = Date.now();
   const mins = Math.max(0, Number($('timeout').value) || 0);
@@ -724,6 +908,12 @@ async function startRun() {
 
 function stopRun() {
   if (!state.running) return;
+  // 停止 = 暂停：当前正在等的邮箱退回「待继续」，不标记成放弃
+  const cur = (state.currentIdx >= 0) ? state.accounts[state.currentIdx] : null;
+  if (cur && cur.status === 'waiting') {
+    cur.status = 'pending';
+    cur.note = '已暂停';
+  }
   state.running = false;
   state.runToken++;
   state.skipRequested = false;
@@ -875,6 +1065,16 @@ function bind() {
 
   $('btnStart').onclick = startRun;
   $('btnStop').onclick = stopRun;
+
+  // 表格内的「重取」按钮用事件委托（表格会重绘）
+  $('tbody').addEventListener('click', e => {
+    const btn = e.target.closest('[data-refetch]');
+    if (!btn || btn.disabled) return;
+    const idx = Number(btn.getAttribute('data-refetch'));
+    if (!Number.isInteger(idx)) return;
+    doRefetch(idx);
+  });
+
   $('btnSkip').onclick = () => {
     if (state.running && state.mode === 'seq') {
       state.skipRequested = true;
