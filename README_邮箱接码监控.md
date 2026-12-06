@@ -10,7 +10,9 @@ email-code-monitor\
 │
 ├── web\                       网页版
 │   ├── email_monitor.html     单文件网页，双击即用
-│   └── open_monitor.bat       启动器（直接打开 / 起本地服务器）
+│   ├── open_monitor.bat       启动器（直接打开 / 起本地服务器）
+│   ├── start_lan.bat          局域网共享（其他设备也能访问）
+│   └── allow_firewall.bat     一次性放行防火墙端口（需管理员）
 │
 ├── telegram\                  Telegram Bot 版
 │   ├── telegram_bot.py        机器人主程序
@@ -279,6 +281,40 @@ python telegram_bot.py
 
 > 如果浏览器对 `file://` 有限制（个别环境），选 2 用 `http://127.0.0.1:8899` 打开即可。
 
+### 局域网共享（手机/平板/其他电脑使用）
+
+如果想让**同一条 Wi-Fi 下的其他设备**也能用，用局域网模式启动：
+
+1. 双击 `web\start_lan.bat`
+2. 窗口会列出本机局域网地址，形如：
+   ```
+   http://192.168.20.56:8899/email_monitor.html
+   ```
+3. 在手机/平板/另一台电脑的浏览器里打开这个地址即可
+
+页面上所有功能都能用：导入账号、串行/并发接码、跳过、暂停、重取验证码、导出——
+因为整个界面和逻辑都跑在各自设备的浏览器里，只有那个 HTML 文件是从你这台机器下载的。
+
+**换端口**：`start_lan.bat 9000`
+
+**如果其他设备打不开**（最常见的坑）：Windows 防火墙拦住了。两种解法：
+
+- 启动服务器时如果弹出「允许访问」对话框，勾选 **专用网络** 并允许
+- 或者右键 **以管理员身份运行** `web\allow_firewall.bat`，一次性放行端口
+
+放行后可以随时移除：
+
+```bat
+netsh advfirewall firewall delete rule name="Email Code Monitor (port 8899)"
+```
+
+**⚠️ 安全提示**：局域网模式会让**同一网络下的任何人**都能访问这个页面，也就意味着
+他们能看到你导入的邮箱和收到的验证码。只在**你信任的家庭/办公网络**里用，
+不要在公共 Wi-Fi（咖啡厅、酒店、机场）下开启。用完关掉那个命令行窗口就停止了。
+
+**为什么用 localhost 不行**：`open_monitor.bat` 里的服务器只绑定 `127.0.0.1`，
+只有本机能访问；`start_lan.bat` 绑定 `0.0.0.0`，监听所有网卡，局域网才连得进来。
+
 ### 界面功能
 
 **左侧 —— 导入与配置**
@@ -526,6 +562,8 @@ python email_code_monitor.py accounts.txt --once
 |---|---|
 | `web\email_monitor.html` | 单文件离线网页，双击即用 |
 | `web\open_monitor.bat` | 启动器（直接打开 / 起本地服务器） |
+| `web\start_lan.bat` | 局域网共享启动器（手机/其他电脑可访问） |
+| `web\allow_firewall.bat` | 放行防火墙端口（需以管理员身份运行） |
 
 **telegram\ —— Telegram Bot 版**
 
