@@ -95,6 +95,15 @@
   button.mini.re{background:#1b2a3d; border-color:#2f4a66; color:#8cc4ff}
   button.mini.re:hover:not(:disabled){background:#24405e; border-color:#3f6a92}
   button.mini:disabled{opacity:.3; cursor:not-allowed}
+  .devbadge{
+    font-size:11px; color:var(--dim); background:var(--panel2);
+    border:1px solid var(--border); border-radius:20px; padding:3px 10px;
+    font-family:Consolas,monospace; white-space:nowrap;
+  }
+  .devbadge #devId{color:var(--blue); font-weight:700}
+  .privrow{display:flex; align-items:center; gap:7px; margin-top:9px; font-size:12px; color:var(--dim)}
+  .privrow input[type=checkbox]{width:auto; margin:0; cursor:pointer}
+  .privrow label{cursor:pointer; user-select:none}
   .muted{color:var(--dim2); font-size:11px}
   .tablebox{max-height:calc(100vh - 430px); min-height:220px; overflow:auto; border:1px solid var(--border); border-radius:9px}
   .logbox{
@@ -130,6 +139,7 @@
   <h1>邮箱接码监控台</h1>
   <span class="sub">串行 / 并发 · 自动提取验证码</span>
   <span class="spacer"></span>
+  <span class="devbadge" id="devBadge" title="本机独立会话标识：你的账号与验证码只存在这台设备的浏览器里，其他设备看不到">本机 · <span id="devId">…</span></span>
   <span class="sub" id="clock"></span>
 </header>
 
@@ -144,6 +154,14 @@
       <div class="row" style="margin-top:9px">
         <button id="btnParse" class="primary" style="flex:1">解析账号</button>
         <button id="btnClear">清空</button>
+      </div>
+      <div class="privrow">
+        <input type="checkbox" id="rememberInput">
+        <label for="rememberInput">记住账号文本（本机下次打开自动恢复）</label>
+      </div>
+      <div class="privrow">
+        <input type="checkbox" id="autoWipe">
+        <label for="autoWipe">离开时自动清除（关掉页面即抹掉本机数据）</label>
       </div>
       <div class="hint" id="parseInfo">支持 <code>----</code>、空格、逗号、制表符分隔；空行和 # 注释会忽略。</div>
     </div>
@@ -365,6 +383,56 @@ function parseAccounts(text) {
     list.push({ email, url });
   }
   return { list, skipped };
+}
+
+/* ============================ 本机隔离 ============================
+ *
+ * 数据隔离模型（重要）：
+ *   所有账号、验证码、运行状态都**只存在于当前设备的浏览器内存**里。
+ *   页面会直接向接码接口发请求，从不把数据发给提供网页的那台服务器。
+ *   因此 A 设备永远看不到 B 设备的邮箱和验证码 —— 这是架构本身保证的。
+ *
+ * 下面这层是为了让「同一台电脑被多人使用」也安全：
+ *   - 设备标识：每次安装生成唯一 ID，可用来确认「这是我的会话」
+ *   - 账号文本默认不落盘，勾选才记住
+ *   - 可开启「离开时自动清除」，关掉页面就抹掉本机痕迹
+ */
+
+const DEVICE_KEY = 'emcs.deviceId';
+
+/** 取（或生成）本机唯一标识 */
+function ensureDeviceId() {
+  let id = null;
+  try { id = localStorage.getItem(DEVICE_KEY); } catch (e) { id = null; }
+  if (!id) {
+    id = Math.random().toString(36).slice(2, 6) + Math.random().toString(36).slice(2, 6);
+    try { localStorage.setItem(DEVICE_KEY, id); } catch (e) { /* 隐私模式可能禁用存储 */ }
+  }
+  return id.toUpperCase();
+}
+
+/** 抹掉本机保存的全部数据（保留设备 ID，避免看起来像换了一台机器） */
+function wipeLocalData(keepDeviceId = true) {
+  const devId = keepDeviceId ? (() => {
+    try { return localStorage.getItem(DEVICE_KEY); } catch (e) { return null; }
+  })() : null;
+  try {
+    const doomed = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf('emcs.') === 0) doomed.push(k);
+    }
+    doomed.forEach(k => localStorage.removeItem(k));
+    if (devId) localStorage.setItem(DEVICE_KEY, devId);
+  } catch (e) { /* 忽略存储不可用 */ }
+}
+
+function rememberEnabled() {
+  try { return localStorage.getItem('emcs.rememberInput') === '1'; } catch (e) { return false; }
+}
+
+function autoWipeEnabled() {
+  try { return localStorage.getItem('emcs.autoWipe') === '1'; } catch (e) { return false; }
 }
 
 /* ============================ 应用状态 ============================ */
@@ -1056,9 +1124,46 @@ function bind() {
     if (state.running) { toast('请先停止运行'); return; }
     $('input').value = '';
     state.accounts = [];
+    state.refetchReq = null;
+    state.refetchBusy.clear();
+    state.flashSet.clear();
+    // 彻底抹掉本机保存的账号文本与参数，避免下一个人在这台机器上看到
+    wipeLocalData(true);
     $('parseInfo').textContent = '支持 ----、空格、逗号、制表符分隔；空行和 # 注释会忽略。';
     render(); updateButtons();
+    log('已清空：本机保存的账号数据也已抹除', 'warn');
+    toast('已清空本机数据');
   };
+
+  // 隐私选项
+  if ($('rememberInput')) {
+    $('rememberInput').addEventListener('change', () => {
+      try {
+        if ($('rememberInput').checked) {
+          localStorage.setItem('emcs.rememberInput', '1');
+          localStorage.setItem('emcs.input', $('input').value);
+          toast('已开启：下次打开会恢复账号文本');
+        } else {
+          localStorage.removeItem('emcs.rememberInput');
+          localStorage.removeItem('emcs.input');
+          toast('已关闭：账号文本不再保存到本机');
+        }
+      } catch (e) { /* 忽略 */ }
+    });
+  }
+  if ($('autoWipe')) {
+    $('autoWipe').addEventListener('change', () => {
+      try {
+        if ($('autoWipe').checked) {
+          localStorage.setItem('emcs.autoWipe', '1');
+          toast('已开启：关闭页面即清除本机数据');
+        } else {
+          localStorage.removeItem('emcs.autoWipe');
+          toast('已关闭自动清除');
+        }
+      } catch (e) { /* 忽略 */ }
+    });
+  }
 
   $('modeSeq').onclick = () => setMode('seq');
   $('modeCon').onclick = () => setMode('con');
@@ -1110,18 +1215,29 @@ function bind() {
 /* ============================ 初始化 ============================ */
 
 function init() {
+  // 本机标识
+  const devId = ensureDeviceId();
+  if ($('devId')) $('devId').textContent = devId;
+
   const mode = localStorage.getItem('emcs.mode');
   setMode(mode === 'con' ? 'con' : 'seq');
 
-  const savedInput = localStorage.getItem('emcs.input');
+  // 隐私选项状态回填
+  if ($('rememberInput')) $('rememberInput').checked = rememberEnabled();
+  if ($('autoWipe')) $('autoWipe').checked = autoWipeEnabled();
+
+  // 账号文本：只有显式勾选「记住」才恢复
+  const savedInput = rememberEnabled() ? localStorage.getItem('emcs.input') : null;
   if (savedInput) { $('input').value = savedInput; }
 
-  $('input').addEventListener('change', () => {
-    localStorage.setItem('emcs.input', $('input').value);
-  });
-  $('input').addEventListener('blur', () => {
-    localStorage.setItem('emcs.input', $('input').value);
-  });
+  // 只有勾选「记住」时才落盘
+  const persistInput = () => {
+    try {
+      if (rememberEnabled()) localStorage.setItem('emcs.input', $('input').value);
+    } catch (e) { /* 忽略 */ }
+  };
+  $('input').addEventListener('change', persistInput);
+  $('input').addEventListener('blur', persistInput);
 
   bind();
   render(); updateButtons();
@@ -1132,9 +1248,22 @@ function init() {
     doParse(savedInput, true);
   }
   log('就绪：粘贴账号后点「解析账号」，再点「开始接码」', 'info');
+  log('本机会话 ' + devId + ' · 数据只存在这台设备，其他设备看不到', 'info');
 }
 
 document.addEventListener('DOMContentLoaded', init);
+
+// 离开页面时按需自动清除本机痕迹
+window.addEventListener('pagehide', () => {
+  try {
+    if (autoWipeEnabled()) wipeLocalData(true);
+  } catch (e) { /* 忽略 */ }
+});
+window.addEventListener('beforeunload', () => {
+  try {
+    if (autoWipeEnabled()) wipeLocalData(true);
+  } catch (e) { /* 忽略 */ }
+});
 </script>
 </body>
 </html>
