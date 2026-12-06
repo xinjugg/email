@@ -12,6 +12,7 @@ email-code-monitor\
 │   ├── email_monitor.html     单文件网页，双击即用
 │   ├── open_monitor.bat       启动器（直接打开 / 起本地服务器）
 │   ├── start_lan.bat          局域网共享（其他设备也能访问）
+│   ├── serve_lan.py           局域网服务器本体（自动找空闲端口）
 │   └── allow_firewall.bat     一次性放行防火墙端口（需管理员）
 │
 ├── telegram\                  Telegram Bot 版
@@ -296,8 +297,11 @@ python telegram_bot.py
 因为整个界面和逻辑都跑在各自设备的浏览器里，只有那个 HTML 文件是从你这台机器下载的。
 
 **端口会自动避开占用**：默认用 8899；如果 8899 已被别的程序（或上次没关干净的残留）
-占着，脚本会自动往上找空闲端口（8900、8901…），窗口里会打印实际使用的端口和地址。
+占着，启动器会自动往上找空闲端口（8900、8901…），窗口里会打印实际使用的端口和地址。
 **以窗口里显示的 URL 为准**，不要自己拼 8899。
+
+> 端口探测由 `serve_lan.py` 用 Python 自己完成（实际尝试绑定），比批处理里
+> 解析 `netstat` 文本可靠得多——尤其不会在 Windows 上把「被占用的端口」误判成空闲。
 
 **手动指定端口**：`start_lan.bat 9000`
 
@@ -594,6 +598,7 @@ python email_code_monitor.py accounts.txt --once
 | `web\email_monitor.html` | 单文件离线网页，双击即用 |
 | `web\open_monitor.bat` | 启动器（直接打开 / 起本地服务器） |
 | `web\start_lan.bat` | 局域网共享启动器（手机/其他电脑可访问） |
+| `web\serve_lan.py` | 局域网服务器本体，自动探测空闲端口 |
 | `web\allow_firewall.bat` | 放行防火墙端口（需以管理员身份运行） |
 
 **telegram\ —— Telegram Bot 版**
