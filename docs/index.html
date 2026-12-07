@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>邮箱接码监控台</title>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#161d26; --panel2:#1c2531; --border:#28323f;
+    --text:#e6edf3; --dim:#8b98a5; --dim2:#5f6b7a;
+    --green:#3fb950; --green-bg:#12261a;
+    --amber:#d29922; --amber-bg:#2a2110;
+    --red:#f85149; --red-bg:#2d1517;
+    --blue:#58a6ff; --blue-bg:#12202f;
+    --purple:#bc8cff; --purple-bg:#211a2e;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+    font-size:14px; line-height:1.5; min-height:100vh;
+  }
+  header{
+    padding:14px 22px; border-bottom:1px solid var(--border);
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+    background:var(--panel);
+  }
+  header h1{font-size:17px; margin:0; font-weight:600; letter-spacing:.3px}
+  header .sub{color:var(--dim2); font-size:12px}
+  .spacer{flex:1}
+  .wrap{display:grid; grid-template-columns:330px 1fr; gap:16px; padding:16px 22px; align-items:start}
+  @media(max-width:1000px){ .wrap{grid-template-columns:1fr} }
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px}
+  .card h2{font-size:13px; margin:0 0 10px; color:var(--dim); font-weight:600; letter-spacing:.5px; text-transform:uppercase}
+  textarea{
+    width:100%; height:170px; resize:vertical; background:var(--panel2); color:var(--text);
+    border:1px solid var(--border); border-radius:8px; padding:10px; font-family:Consolas,"Courier New",monospace;
+    font-size:12px; line-height:1.6; outline:none;
+  }
+  textarea:focus{border-color:#3d4f63}
+  .row{display:flex; gap:8px; align-items:center; margin-bottom:9px}
+  .row label{color:var(--dim); font-size:12px; min-width:76px}
+  input[type=number],input[type=text],select{
+    background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:6px 8px; font-size:13px; outline:none; width:100%;
+  }
+  input:focus,select:focus{border-color:#3d4f63}
+  button{
+    background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:7px; padding:8px 14px; font-size:13px; cursor:pointer;
+    transition:.15s; font-family:inherit; white-space:nowrap;
+  }
+  button:hover:not(:disabled){background:#243040; border-color:#3d4f63}
+  button:disabled{opacity:.4; cursor:not-allowed}
+  button.primary{background:#1f6feb; border-color:#1f6feb; color:#fff; font-weight:600}
+  button.primary:hover:not(:disabled){background:#388bfd; border-color:#388bfd}
+  button.danger{background:#8b2c2c; border-color:#a33; color:#fff}
+  button.danger:hover:not(:disabled){background:#a33; border-color:#c44}
+  button.warn{background:#6b4a10; border-color:#8a5f14; color:#ffd77a}
+  button.warn:hover:not(:disabled){background:#8a5f14}
+  .toolbar{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px}
+  .stats{display:grid; grid-template-columns:repeat(auto-fit,minmax(96px,1fr)); gap:10px; margin-bottom:14px}
+  .stat{background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:10px 12px}
+  .stat .n{font-size:22px; font-weight:700; line-height:1.2}
+  .stat .k{font-size:11px; color:var(--dim); margin-top:2px}
+  .stat.g .n{color:var(--green)} .stat.a .n{color:var(--amber)}
+  .stat.b .n{color:var(--blue)} .stat.r .n{color:var(--red)}
+  .stat.p .n{color:var(--purple)}
+  .stat.i .n{color:#ff8b8b}
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  thead th{
+    text-align:left; color:var(--dim); font-size:11px; font-weight:600;
+    padding:8px 10px; border-bottom:1px solid var(--border); white-space:nowrap;
+    position:sticky; top:0; background:var(--panel); z-index:1;
+  }
+  tbody td{padding:8px 10px; border-bottom:1px solid #1e2833; vertical-align:top}
+  tbody tr:hover{background:#1a2330}
+  tbody tr.current{background:#1b2a3d; box-shadow:inset 3px 0 0 var(--blue)}
+  tbody tr.flash{animation:flash 1.4s ease-out}
+  @keyframes flash{0%{background:#1d4429}100%{background:transparent}}
+  .email{font-family:Consolas,monospace; font-size:12px; word-break:break-all}
+  .link{font-family:Consolas,monospace; font-size:11px; color:var(--dim2); word-break:break-all; margin-top:2px}
+  .badge{display:inline-block; padding:2px 8px; border-radius:20px; font-size:11px; font-weight:600; white-space:nowrap}
+  .badge.pending{background:#222d3a; color:var(--dim)}
+  .badge.waiting{background:var(--amber-bg); color:var(--amber)}
+  .badge.received{background:var(--green-bg); color:var(--green)}
+  .badge.skipped{background:var(--blue-bg); color:var(--blue)}
+  .badge.invalid{background:#3a1f24; color:#ff8b8b; border:1px solid #5c2a30}
+  .badge.error,.badge.timeout{background:var(--red-bg); color:var(--red)}
+  .code{font-family:Consolas,monospace; font-size:16px; font-weight:700; color:var(--green); letter-spacing:1.1px}
+  .badge.refetching{background:#2a1f3d; color:var(--purple)}
+  button.mini{
+    padding:3px 8px; font-size:11px; border-radius:6px; line-height:1.4;
+  }
+  button.mini.re{background:#1b2a3d; border-color:#2f4a66; color:#8cc4ff}
+  button.mini.re:hover:not(:disabled){background:#24405e; border-color:#3f6a92}
+  button.mini:disabled{opacity:.3; cursor:not-allowed}
+  .devbadge{
+    font-size:11px; color:var(--dim); background:var(--panel2);
+    border:1px solid var(--border); border-radius:20px; padding:3px 10px;
+    font-family:Consolas,monospace; white-space:nowrap;
+  }
+  .devbadge #devId{color:var(--blue); font-weight:700}
+  .privrow{display:flex; align-items:center; gap:7px; margin-top:9px; font-size:12px; color:var(--dim)}
+  .privrow input[type=checkbox]{width:auto; margin:0; cursor:pointer}
+  .privrow label{cursor:pointer; user-select:none}
+  .muted{color:var(--dim2); font-size:11px}
+  .tablebox{max-height:calc(100vh - 430px); min-height:220px; overflow:auto; border:1px solid var(--border); border-radius:9px}
+  .logbox{
+    margin-top:14px; background:#0b0f14; border:1px solid var(--border); border-radius:9px;
+    padding:10px 12px; font-family:Consolas,monospace; font-size:12px; height:150px; overflow:auto;
+  }
+  .logbox div{white-space:pre-wrap; word-break:break-all; padding:1px 0}
+  .logbox .t{color:var(--dim2); margin-right:6px}
+  .logbox .ok{color:var(--green)} .logbox .warn{color:var(--amber)}
+  .logbox .err{color:var(--red)} .logbox .info{color:var(--blue)}
+  .hint{color:var(--dim2); font-size:11px; line-height:1.6; margin-top:8px}
+  .dropzone{
+    border:1.5px dashed #33414f; border-radius:9px; padding:16px; text-align:center;
+    color:var(--dim); font-size:12px; cursor:pointer; transition:.15s; margin-bottom:10px;
+  }
+  .dropzone:hover,.dropzone.over{border-color:var(--blue); color:var(--blue); background:#12202f}
+  .mode-switch{display:flex; gap:6px; margin-bottom:12px}
+  .mode-switch button{flex:1; padding:9px 6px; font-size:12px}
+  .mode-switch button.on{background:#1f6feb; border-color:#1f6feb; color:#fff; font-weight:600}
+  .toast{
+    position:fixed; right:22px; bottom:22px; background:#1f6feb; color:#fff;
+    padding:12px 18px; border-radius:9px; font-size:13px; box-shadow:0 8px 24px rgba(0,0,0,.5);
+    opacity:0; transform:translateY(12px); transition:.25s; pointer-events:none; z-index:99;
+  }
+  .toast.show{opacity:1; transform:none}
+  .toast.good{background:#1a7f37}
+  .sec{display:flex; gap:8px; align-items:center}
+  small.kbd{background:#222d3a; border:1px solid var(--border); border-radius:4px; padding:1px 6px; font-family:Consolas,monospace; font-size:11px}
+</style>
+</head>
+<body>
+<header>
+  <h1>邮箱接码监控台</h1>
+  <span class="sub">串行 / 并发 · 自动提取验证码</span>
+  <span class="spacer"></span>
+  <span class="devbadge" id="devBadge" title="本机独立会话标识：你的账号与验证码只存在这台设备的浏览器里，其他设备看不到">本机 · <span id="devId">…</span></span>
+  <span class="sub" id="clock"></span>
+</header>
+
+<div class="wrap">
+  <!-- 左侧：导入与配置 -->
+  <div>
+    <div class="card">
+      <h2>账号导入</h2>
+      <div class="dropzone" id="drop">点击选择文件，或把 .txt 拖到这里</div>
+      <input type="file" id="file" accept=".txt,.csv,text/plain" hidden>
+      <textarea id="input" spellcheck="false" placeholder="每行一个账号：&#10;邮箱----接码链接&#10;&#10;例如：&#10;abc@gmail.com----https://api.xxx.com/api/latest/code?orderId=123"></textarea>
+      <div class="row" style="margin-top:9px">
+        <button id="btnParse" class="primary" style="flex:1">解析账号</button>
+        <button id="btnClear">清空</button>
+      </div>
+      <div class="privrow">
+        <input type="checkbox" id="rememberInput">
+        <label for="rememberInput">记住账号文本（本机下次打开自动恢复）</label>
+      </div>
+      <div class="privrow">
+        <input type="checkbox" id="autoWipe">
+        <label for="autoWipe">离开时自动清除（关掉页面即抹掉本机数据）</label>
+      </div>
+      <div class="hint" id="parseInfo">支持 <code>----</code>、空格、逗号、制表符分隔；空行和 # 注释会忽略。</div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <h2>工作模式</h2>
+      <div class="mode-switch">
+        <button id="modeSeq" class="on" data-mode="seq">串行接码</button>
+        <button id="modeCon" data-mode="con">并发接码</button>
+      </div>
+      <div class="hint" id="modeHint">从第一个邮箱开始，收到验证码自动切到下一个；等待时可手动跳过当前邮箱。</div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <h2>参数</h2>
+      <div class="row"><label>轮询间隔</label><input type="number" id="interval" value="5" min="0.5" step="0.5" style="width:90px"><span class="muted">秒</span></div>
+      <div class="row" id="rowStart"><label>起始邮箱</label><input type="number" id="startAt" value="1" min="1" step="1" style="width:90px"><span class="muted">第几个</span></div>
+      <div class="row" id="rowWorkers"><label>并发数</label><input type="number" id="workers" value="8" min="1" max="50" step="1" style="width:90px"><span class="muted">线程</span></div>
+      <div class="row"><label>总时长</label><input type="number" id="timeout" value="0" min="0" step="1" style="width:90px"><span class="muted">分钟，0=不限</span></div>
+      <div class="row"><label>请求超时</label><input type="number" id="reqTimeout" value="20" min="3" step="1" style="width:90px"><span class="muted">秒</span></div>
+      <div class="row" style="margin-bottom:0"><label>失败放弃</label><input type="number" id="maxErr" value="0" min="0" step="1" style="width:90px"><span class="muted">次，0=不放弃</span></div>
+    </div>
+  </div>
+
+  <!-- 右侧：运行 -->
+  <div>
+    <div class="toolbar">
+      <button id="btnStart" class="primary">▶ 开始接码</button>
+      <button id="btnSkip" class="warn" disabled>↷ 跳过当前 <small class="kbd" style="color:inherit">Enter</small></button>
+      <button id="btnStop" class="danger" disabled>■ 停止</button>
+      <span class="spacer"></span>
+      <button id="btnCsv" disabled>导出 CSV</button>
+      <button id="btnTxt" disabled>导出结果</button>
+      <button id="btnCopy" disabled>复制验证码</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n" id="sTotal">0</div><div class="k">账号总数</div></div>
+      <div class="stat g"><div class="n" id="sRecv">0</div><div class="k">已收到</div></div>
+      <div class="stat b"><div class="n" id="sSkip">0</div><div class="k">手动跳过</div></div>
+      <div class="stat i"><div class="n" id="sInvalid">0</div><div class="k">邮箱失效</div></div>
+      <div class="stat a"><div class="n" id="sWait">0</div><div class="k">等待中</div></div>
+      <div class="stat"><div class="n" id="sPend">0</div><div class="k">未开始</div></div>
+      <div class="stat r"><div class="n" id="sErr">0</div><div class="k">失败/超时</div></div>
+    </div>
+
+    <div class="tablebox">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:42px">#</th>
+            <th>邮箱 / 链接</th>
+            <th style="width:92px">状态</th>
+            <th style="width:96px">验证码</th>
+            <th style="width:80px">尝试</th>
+            <th style="width:150px">到件时间</th>
+            <th style="width:150px">备注</th>
+            <th style="width:74px">操作</th>
+          </tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="8" style="text-align:center; padding:34px; color:var(--dim2)">还没有账号，先在左侧粘贴或导入</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="logbox" id="log"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+/* ============================ 常量与工具 ============================ */
+
+const CODE_FIELDS = ['code','verificationCode','verification_code','verifyCode','verify_code','otp','pin','captcha'];
+const TEXT_FIELDS = ['content','text','body','message','emailContent','email_content','mail','html','subject','title'];
+const META_FIELDS = ['receiveTimestamp','receive_timestamp','timestamp','time','date','id','orderId','order_id','uid','mid','messageId','message_id','createTime','create_time','sendTime','send_time'];
+
+const STATUS_LABEL = {
+  pending:'未开始', waiting:'等待中', received:'已收到',
+  skipped:'已跳过', invalid:'邮箱失效', error:'请求失败', timeout:'超时/放弃'
+};
+
+const $ = id => document.getElementById(id);
+
+function nowStr(d) {
+  const x = d || new Date();
+  const p = n => String(n).padStart(2,'0');
+  return `${x.getFullYear()}-${p(x.getMonth()+1)}-${p(x.getDate())} ${p(x.getHours())}:${p(x.getMinutes())}:${p(x.getSeconds())}`;
+}
+function clockStr(d) {
+  const x = d || new Date();
+  const p = n => String(n).padStart(2,'0');
+  return `${p(x.getHours())}:${p(x.getMinutes())}:${p(x.getSeconds())}`;
+}
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+/* ============================ 验证码解析（与 Python 版一致） ============================ */
+
+function findDigitCode(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'boolean') return '';
+  if (typeof value === 'number') {
+    const s = String(Math.trunc(value));
+    return /^\d{4,8}$/.test(s) ? s : '';
+  }
+  if (typeof value !== 'string') return '';
+  const s = value.trim();
+  if (/^\d{4,8}$/.test(s)) return s;
+  for (const len of [6,4,5,7,8]) {
+    const re = new RegExp('(^|\\D)(\\d{' + len + '})(\\D|$)');
+    const m = s.match(re);
+    if (m) return m[2];
+  }
+  return '';
+}
+
+function extractCode(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  const data = payload.data;
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const k of CODE_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(data, k)) {
+        const f = findDigitCode(data[k]);
+        if (f) return f;
+      }
+    }
+    for (const k of TEXT_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(data, k)) {
+        const f = findDigitCode(data[k]);
+        if (f) return f;
+      }
+    }
+    for (const [k, v] of Object.entries(data)) {
+      if (META_FIELDS.includes(k)) continue;
+      let f;
+      if (v && typeof v === 'object') f = findDigitCode(JSON.stringify(v));
+      else f = findDigitCode(v);
+      if (f) return f;
+    }
+  } else {
+    const f = findDigitCode(data);
+    if (f) return f;
+  }
+  return findDigitCode(payload.msg);
+}
+
+const INVALID_API_CODES = [403, 404, 410];
+const INVALID_MSG_HINTS = [
+  'no longer valid','not valid','invalid email','email is invalid',
+  'cannot be used','can not be used','email expired','has expired',
+  'not exist','does not exist','not found','邮箱失效','邮箱已失效','邮箱不存在'
+];
+
+function isInvalid(payload) {
+  // 邮箱失效是永久终态，不能继续轮询
+  if (!payload || typeof payload !== 'object') return false;
+  let code = payload.code;
+  if (typeof code === 'string' && /^\d+$/.test(code.trim())) code = parseInt(code.trim(), 10);
+  if (typeof code === 'number' && INVALID_API_CODES.includes(code)) return true;
+  const msg = String(payload.msg || '').toLowerCase();
+  return INVALID_MSG_HINTS.some(h => msg.includes(h));
+}
+
+function isWaiting(payload) {
+  // 失效优先：绝不能继续等
+  if (isInvalid(payload)) return false;
+  // 只要能签出验证码就算收到，否则一律继续等
+  return !extractCode(payload);
+}
+
+function dataAsText(payload) {
+  const d = payload ? payload.data : null;
+  if (d === null || d === undefined) return '';
+  if (typeof d === 'string') return d.trim();
+  try { return JSON.stringify(d); } catch (e) { return String(d); }
+}
+
+function receiveTime(payload) {
+  const d = payload ? payload.data : null;
+  if (!d || typeof d !== 'object') return '';
+  let raw = d.receiveTimestamp != null ? d.receiveTimestamp : d.receive_timestamp;
+  if (raw === null || raw === undefined || raw === '') return '';
+  let ts = Number(String(raw).trim());
+  if (!isFinite(ts)) return String(raw);
+  if (ts > 1e11) ts = ts / 1000;
+  return nowStr(new Date(ts * 1000));
+}
+
+/* ============================ 账号解析 ============================ */
+
+const EMAIL_RE = /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/;
+const URL_RE = /https?:\/\/[^\s"'<>]+/;
+
+function parseAccounts(text) {
+  const list = [];
+  const seen = new Set();
+  let skipped = 0;
+  const lines = String(text || '').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const em = line.match(EMAIL_RE);
+    const um = line.match(URL_RE);
+    if (!em || !um) { skipped++; continue; }
+    const email = em[0].replace(/\.+$/, '');
+    const url = um[0].replace(/[),.;]+$/, '');
+    const key = email.toLowerCase() + '|' + url;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push({ email, url });
+  }
+  return { list, skipped };
+}
+
+/* ============================ 本机隔离 ============================
+ *
+ * 数据隔离模型（重要）：
+ *   所有账号、验证码、运行状态都**只存在于当前设备的浏览器内存**里。
+ *   页面会直接向接码接口发请求，从不把数据发给提供网页的那台服务器。
+ *   因此 A 设备永远看不到 B 设备的邮箱和验证码 —— 这是架构本身保证的。
+ *
+ * 下面这层是为了让「同一台电脑被多人使用」也安全：
+ *   - 设备标识：每次安装生成唯一 ID，可用来确认「这是我的会话」
+ *   - 账号文本默认不落盘，勾选才记住
+ *   - 可开启「离开时自动清除」，关掉页面就抹掉本机痕迹
+ */
+
+const DEVICE_KEY = 'emcs.deviceId';
+
+/** 取（或生成）本机唯一标识 */
+function ensureDeviceId() {
+  let id = null;
+  try { id = localStorage.getItem(DEVICE_KEY); } catch (e) { id = null; }
+  if (!id) {
+    id = Math.random().toString(36).slice(2, 6) + Math.random().toString(36).slice(2, 6);
+    try { localStorage.setItem(DEVICE_KEY, id); } catch (e) { /* 隐私模式可能禁用存储 */ }
+  }
+  return id.toUpperCase();
+}
+
+/** 抹掉本机保存的全部数据（保留设备 ID，避免看起来像换了一台机器） */
+function wipeLocalData(keepDeviceId = true) {
+  const devId = keepDeviceId ? (() => {
+    try { return localStorage.getItem(DEVICE_KEY); } catch (e) { return null; }
+  })() : null;
+  try {
+    const doomed = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf('emcs.') === 0) doomed.push(k);
+    }
+    doomed.forEach(k => localStorage.removeItem(k));
+    if (devId) localStorage.setItem(DEVICE_KEY, devId);
+  } catch (e) { /* 忽略存储不可用 */ }
+}
+
+function rememberEnabled() {
+  try { return localStorage.getItem('emcs.rememberInput') === '1'; } catch (e) { return false; }
+}
+
+function autoWipeEnabled() {
+  try { return localStorage.getItem('emcs.autoWipe') === '1'; } catch (e) { return false; }
+}
+
+/* ============================ 应用状态 ============================ */
+
+const state = {
+  accounts: [],
+  running: false,
+  mode: 'seq',
+  currentIdx: -1,
+  skipRequested: false,
+  runToken: 0,
+  startedAt: 0,
+  deadline: 0,
+  flashSet: new Set(),
+  timerId: null,
+  refetchReq: null,        // 串行模式：待处理的跳转重取 {idx, oldCode}
+  refetchBusy: new Set()   // 正在重取的账号索引
+};
+
+/* ============================ 日志 ============================ */
+
+function log(msg, cls) {
+  const box = $('log');
+  const div = document.createElement('div');
+  div.innerHTML = `<span class="t">${clockStr()}</span><span class="${cls || ''}">${escapeHtml(msg)}</span>`;
+  box.appendChild(div);
+  while (box.childNodes.length > 500) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+function toast(msg, good) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (good ? ' good' : '');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = 'toast'; }, 2600);
+}
+
+/* ============================ 声音 ============================ */
+
+let audioCtx = null;
+function beep() {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t0 = audioCtx.currentTime;
+    [0, 0.18].forEach((offset, i) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = i === 0 ? 880 : 1180;
+      g.gain.setValueAtTime(0.0001, t0 + offset);
+      g.gain.exponentialRampToValueAtTime(0.28, t0 + offset + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + 0.16);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t0 + offset); o.stop(t0 + offset + 0.18);
+    });
+  } catch (e) { /* 忽略 */ }
+}
+
+/* ============================ 渲染 ============================ */
+
+function renderStats() {
+  const c = { total: state.accounts.length, recv:0, skip:0, invalid:0, wait:0, pend:0, err:0 };
+  for (const a of state.accounts) {
+    if (a.status === 'received') c.recv++;
+    else if (a.status === 'skipped') c.skip++;
+    else if (a.status === 'invalid') c.invalid++;
+    else if (a.status === 'waiting') c.wait++;
+    else if (a.status === 'pending') c.pend++;
+    else if (a.status === 'error' || a.status === 'timeout') c.err++;
+  }
+  $('sTotal').textContent = c.total;
+  $('sRecv').textContent = c.recv;
+  $('sSkip').textContent = c.skip;
+  $('sInvalid').textContent = c.invalid;
+  $('sWait').textContent = c.wait;
+  $('sPend').textContent = c.pend;
+  $('sErr').textContent = c.err;
+}
+
+function renderTable() {
+  const tbody = $('tbody');
+  if (!state.accounts.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:34px; color:var(--dim2)">还没有账号，先在左侧粘贴或导入</td></tr>';
+    return;
+  }
+  const html = state.accounts.map((a, i) => {
+    const cur = (state.running && state.mode === 'seq' && i === state.currentIdx) ? ' current' : '';
+    const flash = state.flashSet.has(a.id) ? ' flash' : '';
+    const note = a.note ? escapeHtml(a.note) : '';
+    const codeHtml = a.code ? `<span class="code">${escapeHtml(a.code)}</span>` : '<span class="muted">—</span>';
+    const busy = state.refetchBusy.has(i);
+    const canRefetch = !!a.code && !busy;
+    const tip = busy ? '正在重取…' : (a.code ? '重新获取验证码（需与旧码不同）' : '还没有收到过验证码');
+    const btn = `<button class="mini re" data-refetch="${i}" ${canRefetch ? '' : 'disabled'} title="${tip}">${busy ? '…' : '🔄 重取'}</button>`;
+    return `<tr class="${(cur + flash).trim()}">
+      <td class="muted">${i + 1}</td>
+      <td>
+        <div class="email">${escapeHtml(a.email)}</div>
+        <div class="link">${escapeHtml(a.url)}</div>
+      </td>
+      <td><span class="badge ${a.status}">${STATUS_LABEL[a.status] || a.status}</span></td>
+      <td>${codeHtml}</td>
+      <td class="muted">${a.attempts}</td>
+      <td class="muted">${escapeHtml(a.receiveTime || '')}</td>
+      <td class="muted">${note}</td>
+      <td>${btn}</td>
+    </tr>`;
+  }).join('');
+  tbody.innerHTML = html;
+}
+
+function render() { renderStats(); renderTable(); }
+
+function setMode(mode) {
+  if (state.running) return;
+  state.mode = mode;
+  $('modeSeq').classList.toggle('on', mode === 'seq');
+  $('modeCon').classList.toggle('on', mode === 'con');
+  $('rowStart').style.display = mode === 'seq' ? '' : 'none';
+  $('rowWorkers').style.display = mode === 'con' ? '' : 'none';
+  $('modeHint').textContent = mode === 'seq'
+    ? '从第一个邮箱开始，收到验证码自动切到下一个；等待时可手动跳过当前邮箱。'
+    : '所有邮箱同时轮询，谁先返回验证码就先收谁的。';
+  localStorage.setItem('emcs.mode', mode);
+}
+
+function updateButtons() {
+  $('btnStart').disabled = state.running || !state.accounts.length;
+  $('btnStop').disabled = !state.running;
+  $('btnSkip').disabled = !(state.running && state.mode === 'seq');
+  const hasData = state.accounts.some(a => a.status !== 'pending');
+  const hasCode = state.accounts.some(a => a.code);
+  $('btnCsv').disabled = !hasData;
+  $('btnTxt').disabled = !hasCode;
+  $('btnCopy').disabled = !hasCode;
+}
+
+/* ============================ 单次轮询 ============================ */
+
+function isDone(a) {
+  return a.status === 'received' || a.status === 'skipped' ||
+         a.status === 'invalid' || a.status === 'timeout';
+}
+
+async function pollOne(a) {
+  const reqTimeoutMs = Math.max(3, Number($('reqTimeout').value) || 20) * 1000;
+  const maxErr = Math.max(0, Number($('maxErr').value) || 0);
+  a.attempts++;
+  const ctrl = new AbortController();
+  const killTimer = setTimeout(() => ctrl.abort(), reqTimeoutMs);
+  try {
+    const res = await fetch(a.url, { signal: ctrl.signal, cache: 'no-store' });
+    a.httpStatus = res.status;
+    const text = await res.text();
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+
+    let payload = null;
+    try { payload = JSON.parse(text); }
+    catch (e) {
+      const s = text.indexOf('{'), e2 = text.lastIndexOf('}');
+      if (s !== -1 && e2 > s) {
+        try { payload = JSON.parse(text.slice(s, e2 + 1)); } catch (e3) { payload = null; }
+      }
+    }
+    if (!payload || typeof payload !== 'object') {
+      a.errors++; a.status = 'error'; a.note = '响应不是 JSON';
+      return;
+    }
+
+    a.msg = String(payload.msg == null ? '' : payload.msg);
+    a.apiCode = (payload.code === null || payload.code === undefined) ? '' : String(payload.code);
+    a.dataText = dataAsText(payload);
+
+    if (isWaiting(payload)) {
+      if (!a.firstSeen) a.firstSeen = nowStr();
+      a.status = 'waiting';
+      a.note = '';
+      return;
+    }
+
+    if (isInvalid(payload)) {
+      a.status = 'invalid';
+      a.errors = 0;
+      a.note = a.msg || '邮箱已失效';
+      if (!a.firstSeen) a.firstSeen = nowStr();
+      return;
+    }
+
+    a.status = 'received';
+    a.code = extractCode(payload);
+    a.receiveTime = receiveTime(payload);
+    if (!a.firstSeen) a.firstSeen = nowStr();
+  } catch (err) {
+    a.errors++;
+    a.status = 'error';
+    a.note = (err && err.name === 'AbortError') ? '请求超时' : String(err && err.message ? err.message : err);
+    if (maxErr && a.errors >= maxErr) {
+      a.status = 'timeout';
+      a.note = '连续失败 ' + a.errors + ' 次，已放弃';
+    }
+  } finally {
+    clearTimeout(killTimer);
+  }
+}
+
+/* ============================ 重新获取验证码 ============================
+ *
+ * 已收到码的邮箱后续可能还需要新码。重取时必须拿到与旧码不同的码，
+ * 且连续两次读到同一个新码才算确认（排除接口缓存/抖动导致的误判）。
+ * 探测走 probeCode，不修改账号原有显示状态。
+ */
+
+async function probeCode(a) {
+  const reqTimeoutMs = Math.max(3, Number($('reqTimeout').value) || 20) * 1000;
+  const ctrl = new AbortController();
+  const killTimer = setTimeout(() => ctrl.abort(), reqTimeoutMs);
+  try {
+    const res = await fetch(a.url, { signal: ctrl.signal, cache: 'no-store' });
+    const text = await res.text();
+    if (!res.ok) return { state: 'error' };
+    let payload = null;
+    try { payload = JSON.parse(text); }
+    catch (e) {
+      const s = text.indexOf('{'), e2 = text.lastIndexOf('}');
+      if (s !== -1 && e2 > s) {
+        try { payload = JSON.parse(text.slice(s, e2 + 1)); } catch (e3) { payload = null; }
+      }
+    }
+    if (!payload || typeof payload !== 'object') return { state: 'error' };
+    if (isInvalid(payload)) return { state: 'invalid' };
+    const code = extractCode(payload);
+    if (code) return { state: 'ok', code, receiveTime: receiveTime(payload) };
+    return { state: 'waiting' };
+  } catch (e) {
+    return { state: 'error' };
+  } finally {
+    clearTimeout(killTimer);
+  }
+}
+
+/** 轮询直到确认新码。返回 {ok, code, receiveTime, why} */
+async function confirmNewCode(a, oldCode, token, budgetMs) {
+  const intervalMs = Math.max(0.5, Number($('interval').value) || 5) * 1000;
+  const deadline = Date.now() + (budgetMs || 3600000);
+  let seen = '';
+  let lastState = 'waiting';
+
+  while (token === state.runToken && Date.now() < deadline) {
+    const r = await probeCode(a);
+    a.attempts++;
+    lastState = r.state;
+    if (r.state === 'invalid') return { ok: false, why: '邮箱已失效' };
+    if (r.state === 'ok') {
+      if (r.code === oldCode) {
+        seen = '';                       // 还是旧码，继续等新邮件
+      } else if (r.code === seen) {
+        return { ok: true, code: r.code, receiveTime: r.receiveTime };
+      } else {
+        seen = r.code;                   // 第一次看到，等下一次确认
+      }
+    }
+    // 分段等待，便于响应停止
+    let waited = 0;
+    while (waited < intervalMs) {
+      if (token !== state.runToken) return { ok: false, why: '已停止' };
+      await sleep(Math.min(150, intervalMs - waited));
+      waited += 150;
+    }
+    render();
+  }
+  if (token !== state.runToken) return { ok: false, why: '已停止' };
+  return { ok: false, why: '超时（最后状态：' + lastState + '）' };
+}
+
+function applyNewCode(a, newCode, oldCode, receiveTime) {
+  a.code = newCode;
+  a.status = 'received';
+  a.note = '重新获取';
+  if (receiveTime) a.receiveTime = receiveTime;
+  state.flashSet.add(a.id);
+  setTimeout(() => { state.flashSet.delete(a.id); }, 1600);
+  log('🔄 重新获取到新验证码  ' + a.email + '  →  ' + newCode + '（旧码 ' + oldCode + ' 已替换）', 'ok');
+  beep();
+  toast('重新获取成功：' + a.email + ' → ' + newCode, true);
+  render(); updateButtons();
+}
+
+function doRefetch(idx) {
+  const a = state.accounts[idx];
+  if (!a) return;
+  if (!a.code) { toast('这个邮箱还没有收到过验证码'); return; }
+  if (state.refetchBusy.has(idx)) { toast('正在重取中，请稍候'); return; }
+
+  const oldCode = a.code;
+  log('🔄 请求重新获取 ' + a.email + '（旧码 ' + oldCode + '）', 'info');
+
+  // 串行模式运行中：交给主循环跳转，处理完回到原进度
+  if (state.running && state.mode === 'seq') {
+    state.refetchReq = { idx, oldCode };
+    toast('已安排重取，当前邮箱处理完会自动跳转');
+    return;
+  }
+
+  // 并发模式 / 空闲：独立异步任务
+  state.refetchBusy.add(idx);
+  render();
+  (async () => {
+    const token = state.runToken;
+    try {
+      const r = await confirmNewCode(a, oldCode, token);
+      if (r.ok) applyNewCode(a, r.code, oldCode, r.receiveTime);
+      else if (r.why && r.why !== '已停止') {
+        log('⚠️ ' + a.email + ' 重新获取未完成：' + r.why, 'warn');
+        toast('重取未完成：' + a.email, false);
+      }
+    } finally {
+      state.refetchBusy.delete(idx);
+      render(); updateButtons();
+    }
+  })();
+}
+
+/** 串行主循环内：跳转到目标重取，完成后恢复原邮箱 */
+async function handleRefetchReq(token) {
+  const req = state.refetchReq;
+  if (!req) return;
+  state.refetchReq = null;
+  const { idx, oldCode } = req;
+  const target = state.accounts[idx];
+  if (!target) return;
+
+  const cur = (state.currentIdx >= 0) ? state.accounts[state.currentIdx] : null;
+  const curState = cur ? { status: cur.status, note: cur.note } : null;
+  if (cur) { cur.status = 'pending'; cur.note = '重取验证码中'; }
+
+  state.refetchBusy.add(idx);
+  log('🔄 跳转到 ' + target.email + ' 重新获取验证码（旧码 ' + oldCode + '）', 'info');
+  toast('正在重取：' + target.email);
+  render();
+
+  try {
+    const r = await confirmNewCode(target, oldCode, token);
+    if (token !== state.runToken) return;
+    if (r.ok) {
+      applyNewCode(target, r.code, oldCode, r.receiveTime);
+    } else if (r.why && r.why !== '已停止') {
+      log('⚠️ ' + target.email + ' 重新获取未完成：' + r.why, 'warn');
+      toast('重取未完成：' + target.email, false);
+    }
+  } finally {
+    state.refetchBusy.delete(idx);
+  }
+
+  // 恢复原来的邮箱继续接
+  if (cur && curState && !isDone(cur)) {
+    cur.status = curState.status;
+    cur.note = curState.note;
+    if (token === state.runToken) {
+      log('↩ 已回到 ' + cur.email + ' 继续接码', 'info');
+    }
+  }
+  render(); updateButtons();
+}
+
+/* ============================ 事件通知 ============================ */
+
+function announceReceived(a) {
+  state.flashSet.add(a.id);
+  setTimeout(() => { state.flashSet.delete(a.id); }, 1600);
+  log('█ 收到验证码  ' + a.email + '  →  ' + (a.code || '(未找到数字)'), 'ok');
+  if (a.receiveTime) log('   到件时间: ' + a.receiveTime, '');
+  beep();
+  toast('收到验证码：' + a.email + ' → ' + (a.code || '(无)'), true);
+  document.title = '✔ ' + (a.code || '') + ' · 邮箱接码监控台';
+  setTimeout(() => { if (!state.running) document.title = '邮箱接码监控台'; }, 4000);
+}
+
+/* ============================ 串行模式 ============================ */
+
+async function runSequential(token) {
+  const intervalMs = Math.max(0.5, Number($('interval').value) || 5) * 1000;
+  const startAt = Math.max(1, Number($('startAt').value) || 1) - 1;
+  if (startAt > 0) log('从第 ' + (startAt + 1) + ' 个邮箱开始', 'info');
+
+  for (let i = startAt; i < state.accounts.length; i++) {
+    if (token !== state.runToken) return;
+    const a = state.accounts[i];
+    if (isDone(a)) continue;
+
+    state.currentIdx = i;
+    a.status = 'waiting';
+    a.note = '';
+    render(); updateButtons();
+    log('▶ 开始接码 第 ' + (i - startAt + 1) + '/' + (state.accounts.length - startAt) + ' 个：' + a.email, 'info');
+
+    while (true) {
+      if (token !== state.runToken) return;
+      if (state.deadline && Date.now() >= state.deadline) {
+        a.status = 'timeout'; a.note = '超过总时长';
+        render();
+        log('到达总时长上限，停止接码', 'warn');
+        return;
+      }
+      if (state.skipRequested) {
+        state.skipRequested = false;
+        a.status = 'skipped'; a.note = '手动跳过';
+        log('↷ 手动跳过：' + a.email, 'warn');
+        render(); updateButtons();
+        break;
+      }
+
+      // 有重取请求：跳转处理，完成后回来继续本例
+      if (state.refetchReq) {
+        await handleRefetchReq(token);
+        if (token !== state.runToken) return;
+        if (isDone(a)) break;
+        continue;
+      }
+
+      await pollOne(a);
+      render(); updateButtons();
+
+      if (token !== state.runToken) return;
+      if (a.status === 'received') { announceReceived(a); break; }
+      if (a.status === 'invalid') {
+        log('⊘ ' + a.email + ' 邮箱已失效，跳过（' + (a.note || '') + '）', 'err');
+        toast('邮箱失效：' + a.email, false);
+        break;
+      }
+      if (a.status === 'error') log('✗ ' + a.email + ' 请求失败：' + a.note, 'err');
+      if (a.status === 'timeout') {
+        log('✗ ' + a.email + ' 放弃：' + a.note, 'err');
+        break;
+      }
+      if (a.status === 'waiting') {
+        log('… ' + a.email + ' 等待验证码（第 ' + a.attempts + ' 次）', '');
+      }
+
+      // 分段等待，期间响应跳过/停止/重取
+      const slice = 150;
+      let waited = 0;
+      while (waited < intervalMs) {
+        if (token !== state.runToken) return;
+        if (state.skipRequested) break;
+        if (state.refetchReq) break;
+        if (state.deadline && Date.now() >= state.deadline) break;
+        await sleep(Math.min(slice, intervalMs - waited));
+        waited += slice;
+      }
+    }
+    if (token !== state.runToken) return;
+  }
+  log('串行接码全部完成', 'ok');
+}
+
+/* ============================ 并发模式 ============================ */
+
+async function runConcurrent(token) {
+  const intervalMs = Math.max(0.5, Number($('interval').value) || 5) * 1000;
+  const workers = Math.max(1, Math.min(50, Number($('workers').value) || 8));
+
+  while (token === state.runToken) {
+    const alive = state.accounts.filter(a => !isDone(a));
+    if (!alive.length) break;
+    if (state.deadline && Date.now() >= state.deadline) {
+      for (const a of alive) { a.status = 'timeout'; a.note = '超过总时长'; }
+      render();
+      log('到达总时长上限，停止接码', 'warn');
+      break;
+    }
+
+    // 用给定并发数分批请求
+    let idx = 0;
+    const worker = async () => {
+      while (idx < alive.length) {
+        if (token !== state.runToken) return;
+        const a = alive[idx++];
+        const before = a.code;
+        await pollOne(a);
+        if (a.status === 'received' && a.code && a.code !== before) announceReceived(a);
+        else if (a.status === 'invalid') log('⊘ ' + a.email + ' 邮箱已失效（' + (a.note || '') + '）', 'err');
+        else if (a.status === 'error') log('✗ ' + a.email + '：' + a.note, 'err');
+        render();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(workers, alive.length) }, worker));
+    if (token !== state.runToken) return;
+    render(); updateButtons();
+    if (state.deadline && Date.now() >= state.deadline) continue;
+    await sleep(intervalMs);
+  }
+  if (token === state.runToken) log('并发接码全部完成', 'ok');
+}
+
+/* ============================ 启动 / 停止 ============================ */
+
+async function startRun() {
+  if (state.running) return;
+  if (!state.accounts.length) { toast('请先解析账号'); return; }
+
+  // 重置未完成的状态（已收到/已跳过保持）
+  for (const a of state.accounts) {
+    if (!isDone(a)) { a.status = 'pending'; a.note = ''; }
+  }
+
+  state.running = true;
+  state.skipRequested = false;
+  state.currentIdx = -1;
+  state.refetchReq = null;
+  const token = ++state.runToken;
+  state.startedAt = Date.now();
+  const mins = Math.max(0, Number($('timeout').value) || 0);
+  state.deadline = mins > 0 ? Date.now() + mins * 60000 : 0;
+
+  log('=== 开始接码（' + (state.mode === 'seq' ? '串行' : '并发') + '）===' , 'info');
+  render(); updateButtons();
+
+  try {
+    if (state.mode === 'seq') await runSequential(token);
+    else await runConcurrent(token);
+  } catch (e) {
+    log('运行异常：' + (e && e.message ? e.message : e), 'err');
+  } finally {
+    if (token === state.runToken) {
+      state.running = false;
+      state.currentIdx = -1;
+      state.runToken++;
+      document.title = '邮箱接码监控台';
+      render(); updateButtons();
+      const recv = state.accounts.filter(a => a.status === 'received').length;
+      log('=== 结束：收到 ' + recv + '/' + state.accounts.length + ' 个验证码 ===', 'ok');
+    }
+  }
+}
+
+function stopRun() {
+  if (!state.running) return;
+  // 停止 = 暂停：当前正在等的邮箱退回「待继续」，不标记成放弃
+  const cur = (state.currentIdx >= 0) ? state.accounts[state.currentIdx] : null;
+  if (cur && cur.status === 'waiting') {
+    cur.status = 'pending';
+    cur.note = '已暂停';
+  }
+  state.running = false;
+  state.runToken++;
+  state.skipRequested = false;
+  state.currentIdx = -1;
+  document.title = '邮箱接码监控台';
+  log('已停止', 'warn');
+  render(); updateButtons();
+}
+
+/* ============================ 导入 / 解析 ============================ */
+
+function doParse(text, silent) {
+  const { list, skipped } = parseAccounts(text);
+  if (!list.length) {
+    $('parseInfo').innerHTML = '<span style="color:var(--red)">没有解析到「邮箱 + 链接」数据</span>';
+    if (!silent) toast('没有解析到有效账号');
+    return false;
+  }
+  const base = state.accounts.length ? Math.max(...state.accounts.map(a => a.id || 0)) : 0;
+  state.accounts = list.map((it, i) => ({
+    id: base + i + 1,
+    email: it.email,
+    url: it.url,
+    status: 'pending',
+    attempts: 0,
+    errors: 0,
+    httpStatus: '',
+    apiCode: '',
+    msg: '',
+    code: '',
+    dataText: '',
+    receiveTime: '',
+    firstSeen: '',
+    note: ''
+  }));
+  $('parseInfo').innerHTML = `已解析 <b style="color:var(--green)">${list.length}</b> 个账号` +
+    (skipped ? `，跳过 <b style="color:var(--amber)">${skipped}</b> 行非账号数据` : '');
+  state.flashSet.clear();
+  render(); updateButtons();
+  return true;
+}
+
+function readFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    $('input').value = reader.result;
+    doParse(reader.result);
+    log('已导入文件：' + file.name, 'info');
+  };
+  reader.onerror = () => toast('读取文件失败');
+  reader.readAsText(file, 'UTF-8');
+}
+
+/* ============================ 导出 ============================ */
+
+function download(filename, content, mime) {
+  const blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function stamp() {
+  const d = new Date();
+  const p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+function exportCsv() {
+  const head = ['email','link','status','verification_code','receive_time','api_code','msg','http_status','attempts','data','note'];
+  const rows = state.accounts.map(a => [
+    a.email, a.url, STATUS_LABEL[a.status] || a.status, a.code, a.receiveTime,
+    a.apiCode, a.msg, a.httpStatus, a.attempts, (a.dataText || '').slice(0, 2000), a.note
+  ]);
+  const esc = v => {
+    const s = String(v == null ? '' : v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const csv = '\uFEFF' + [head, ...rows].map(r => r.map(esc).join(',')).join('\r\n');
+  download(`code_result_${stamp()}.csv`, csv, 'text/csv;charset=utf-8');
+  toast('CSV 已导出');
+}
+
+function exportTxt() {
+  const recv = state.accounts.filter(a => a.status === 'received');
+  if (!recv.length) { toast('还没有收到验证码'); return; }
+  const lines = [`# 生成时间 ${nowStr()}  共 ${state.accounts.length} 个账号，收到验证码 ${recv.length} 个`];
+  for (const a of recv) lines.push(`${a.email}----${a.code || '(无数字)'}----${a.url}`);
+  download(`code_result_${stamp()}.txt`, lines.join('\r\n') + '\r\n', 'text/plain;charset=utf-8');
+  toast('结果已导出');
+}
+
+async function copyCodes() {
+  const recv = state.accounts.filter(a => a.status === 'received');
+  if (!recv.length) { toast('还没有收到验证码'); return; }
+  const text = recv.map(a => `${a.email}----${a.code || '(无数字)'}`).join('\r\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('已复制 ' + recv.length + ' 条验证码');
+  } catch (e) {
+    // 兼容非 https 场景
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('已复制 ' + recv.length + ' 条验证码'); }
+    catch (e2) { toast('复制失败，请手动导出'); }
+    document.body.removeChild(ta);
+  }
+}
+
+/* ============================ 事件绑定 ============================ */
+
+function bind() {
+  $('drop').onclick = () => $('file').click();
+  $('file').onchange = e => { readFile(e.target.files[0]); e.target.value = ''; };
+
+  ['dragenter','dragover'].forEach(ev => {
+    $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); });
+  });
+  ['dragleave','drop'].forEach(ev => {
+    $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); });
+  });
+  $('drop').addEventListener('drop', e => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) readFile(f);
+  });
+  // 整个页面也接受拖放
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && !state.running) readFile(f);
+  });
+
+  $('btnParse').onclick = () => doParse($('input').value);
+  $('btnClear').onclick = () => {
+    if (state.running) { toast('请先停止运行'); return; }
+    $('input').value = '';
+    state.accounts = [];
+    state.refetchReq = null;
+    state.refetchBusy.clear();
+    state.flashSet.clear();
+    // 彻底抹掉本机保存的账号文本与参数，避免下一个人在这台机器上看到
+    wipeLocalData(true);
+    $('parseInfo').textContent = '支持 ----、空格、逗号、制表符分隔；空行和 # 注释会忽略。';
+    render(); updateButtons();
+    log('已清空：本机保存的账号数据也已抹除', 'warn');
+    toast('已清空本机数据');
+  };
+
+  // 隐私选项
+  if ($('rememberInput')) {
+    $('rememberInput').addEventListener('change', () => {
+      try {
+        if ($('rememberInput').checked) {
+          localStorage.setItem('emcs.rememberInput', '1');
+          localStorage.setItem('emcs.input', $('input').value);
+          toast('已开启：下次打开会恢复账号文本');
+        } else {
+          localStorage.removeItem('emcs.rememberInput');
+          localStorage.removeItem('emcs.input');
+          toast('已关闭：账号文本不再保存到本机');
+        }
+      } catch (e) { /* 忽略 */ }
+    });
+  }
+  if ($('autoWipe')) {
+    $('autoWipe').addEventListener('change', () => {
+      try {
+        if ($('autoWipe').checked) {
+          localStorage.setItem('emcs.autoWipe', '1');
+          toast('已开启：关闭页面即清除本机数据');
+        } else {
+          localStorage.removeItem('emcs.autoWipe');
+          toast('已关闭自动清除');
+        }
+      } catch (e) { /* 忽略 */ }
+    });
+  }
+
+  $('modeSeq').onclick = () => setMode('seq');
+  $('modeCon').onclick = () => setMode('con');
+
+  $('btnStart').onclick = startRun;
+  $('btnStop').onclick = stopRun;
+
+  // 表格内的「重取」按钮用事件委托（表格会重绘）
+  $('tbody').addEventListener('click', e => {
+    const btn = e.target.closest('[data-refetch]');
+    if (!btn || btn.disabled) return;
+    const idx = Number(btn.getAttribute('data-refetch'));
+    if (!Number.isInteger(idx)) return;
+    doRefetch(idx);
+  });
+
+  $('btnSkip').onclick = () => {
+    if (state.running && state.mode === 'seq') {
+      state.skipRequested = true;
+      log('已请求跳过当前邮箱', 'warn');
+    }
+  };
+
+  $('btnCsv').onclick = exportCsv;
+  $('btnTxt').onclick = exportTxt;
+  $('btnCopy').onclick = copyCodes;
+
+  // 键盘：Enter 跳过，Esc 停止
+  document.addEventListener('keydown', e => {
+    if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
+    if (e.key === 'Enter' && state.running && state.mode === 'seq') {
+      e.preventDefault();
+      state.skipRequested = true;
+      log('已请求跳过当前邮箱', 'warn');
+    } else if (e.key === 'Escape' && state.running) {
+      stopRun();
+    }
+  });
+
+  // 参数持久化
+  ['interval','startAt','workers','timeout','reqTimeout','maxErr'].forEach(id => {
+    const el = $(id);
+    const saved = localStorage.getItem('emcs.' + id);
+    if (saved !== null) el.value = saved;
+    el.addEventListener('change', () => localStorage.setItem('emcs.' + id, el.value));
+  });
+}
+
+/* ============================ 初始化 ============================ */
+
+function init() {
+  // 本机标识
+  const devId = ensureDeviceId();
+  if ($('devId')) $('devId').textContent = devId;
+
+  const mode = localStorage.getItem('emcs.mode');
+  setMode(mode === 'con' ? 'con' : 'seq');
+
+  // 隐私选项状态回填
+  if ($('rememberInput')) $('rememberInput').checked = rememberEnabled();
+  if ($('autoWipe')) $('autoWipe').checked = autoWipeEnabled();
+
+  // 账号文本：只有显式勾选「记住」才恢复
+  const savedInput = rememberEnabled() ? localStorage.getItem('emcs.input') : null;
+  if (savedInput) { $('input').value = savedInput; }
+
+  // 只有勾选「记住」时才落盘
+  const persistInput = () => {
+    try {
+      if (rememberEnabled()) localStorage.setItem('emcs.input', $('input').value);
+    } catch (e) { /* 忽略 */ }
+  };
+  $('input').addEventListener('change', persistInput);
+  $('input').addEventListener('blur', persistInput);
+
+  bind();
+  render(); updateButtons();
+  setInterval(() => { $('clock').textContent = nowStr(); }, 1000);
+  $('clock').textContent = nowStr();
+
+  if (savedInput && savedInput.trim()) {
+    doParse(savedInput, true);
+  }
+  log('就绪：粘贴账号后点「解析账号」，再点「开始接码」', 'info');
+  log('本机会话 ' + devId + ' · 数据只存在这台设备，其他设备看不到', 'info');
+}
+
+document.addEventListener('DOMContentLoaded', init);
+
+// 离开页面时按需自动清除本机痕迹
+window.addEventListener('pagehide', () => {
+  try {
+    if (autoWipeEnabled()) wipeLocalData(true);
+  } catch (e) { /* 忽略 */ }
+});
+window.addEventListener('beforeunload', () => {
+  try {
+    if (autoWipeEnabled()) wipeLocalData(true);
+  } catch (e) { /* 忽略 */ }
+});
+</script>
+</body>
+</html>

@@ -2,6 +2,22 @@
 
 本文件记录各版本的功能变更。
 
+## 2026-12-07（下午）
+
+### 新增
+
+- **GitHub Pages 在线部署**
+  - `docs\` 作为 Pages 发布目录，在线地址 `https://xinjugg.github.io/email/`
+  - `docs\index.html` 与 `docs\email_monitor.html` 均为 `web\email_monitor.html` 的副本
+  - `sync_docs.bat`：把 `web\email_monitor.html` 同步到 `docs\`，并逐字节校验一致
+  - `sync_to_github.bat` 增加第 0 步：推送前自动刷新 `docs\`，避免线上版本落后
+
+### 说明
+
+- `docs\` 是生成产物，**不要手改**；源文件永远是 `web\email_monitor.html`
+- 页面纯静态、无相对路径外链，Pages 上不会出现资源 404
+- 接码接口允许跨域，HTTPS 页面可直接请求，无需额外后端
+
 ## 2026-12-07
 
 ### 修复

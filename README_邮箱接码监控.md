@@ -8,12 +8,16 @@ email-code-monitor\
 │   ├── email_code_monitor.py  主脚本（接码引擎，Telegram 版也复用它）
 │   └── run_monitor.bat        启动器（拖 txt 进去）
 │
-├── web\                       网页版
+├── web\                       网页版（源文件）
 │   ├── email_monitor.html     单文件网页，双击即用
 │   ├── open_monitor.bat       启动器（直接打开 / 起本地服务器）
 │   ├── start_lan.bat          局域网共享（其他设备也能访问）
 │   ├── serve_lan.py           局域网服务器本体（自动找空闲端口）
 │   └── allow_firewall.bat     一次性放行防火墙端口（需管理员）
+│
+├── docs\                       GitHub Pages 部署目录（自动生成，勿手改）
+│   ├── index.html              = web\email_monitor.html
+│   └── email_monitor.html      = web\email_monitor.html
 │
 ├── telegram\                  Telegram Bot 版
 │   ├── telegram_bot.py        机器人主程序
@@ -22,7 +26,8 @@ email-code-monitor\
 │   ├── start_bot.bat          启动器
 │   └── bot_results\           导出结果（自动生成）
 │
-├── sync_to_github.bat         一键提交并推送到 GitHub
+├── sync_docs.bat              把 web 的 HTML 同步到 docs（供 Pages 部署）
+├── sync_to_github.bat         一键同步 docs + 提交 + 推送到 GitHub
 ├── README_邮箱接码监控.md      本说明
 └── .gitignore                 排除 token、结果文件等敏感内容
 ```
@@ -33,11 +38,16 @@ email-code-monitor\
 |---|---|---|
 | **Telegram 版** | `telegram\start_bot.bat` | 手机上发账号、点按钮接码、收到验证码自动推送 |
 | **网页版** | `web\email_monitor.html` | 双击即用，图形界面，含表格、统计、导出、响铃 |
+| **网页版（在线）** | `https://xinjugg.github.io/email/` | GitHub Pages 托管，任何设备浏览器直接打开 |
 | 命令行版 | `cli\run_monitor.bat` | 无界面，适合挂机/服务器运行 |
 
 > **关于共用引擎**：Telegram 版内部 import `cli\email_code_monitor.py` 作为接码引擎，
 > 全项目只保留这一份，改逻辑只需改 `cli\` 下那一个文件。移动 `telegram\` 目录时
 > 保持它与 `cli\` 同级即可；脚本会自动在 `..\cli` 里找，找不到会给出明确提示。
+
+> **关于 docs 目录**：`docs\` 是 GitHub Pages 的发布目录，内容由 `web\email_monitor.html`
+> 自动复制生成。**不要直接编辑 docs 里的文件**，改 `web\email_monitor.html` 后运行
+> `sync_docs.bat`（或直接跑 `sync_to_github.bat`，它会自动先同步再推送）。
 
 网页版是**单文件、纯离线**的：不需要装任何东西，不需要 Node/Python/服务器，
 用浏览器打开就能跑（接口允许跨域，浏览器可直接请求）。
@@ -595,11 +605,18 @@ python email_code_monitor.py accounts.txt --once
 
 | 文件 | 用途 |
 |---|---|
-| `web\email_monitor.html` | 单文件离线网页，双击即用 |
+| `web\email_monitor.html` | 单文件离线网页，**唯一源文件**，双击即用 |
 | `web\open_monitor.bat` | 启动器（直接打开 / 起本地服务器） |
 | `web\start_lan.bat` | 局域网共享启动器（手机/其他电脑可访问） |
 | `web\serve_lan.py` | 局域网服务器本体，自动探测空闲端口 |
 | `web\allow_firewall.bat` | 放行防火墙端口（需以管理员身份运行） |
+
+**docs\ —— GitHub Pages 发布目录（自动生成，勿手改）**
+
+| 文件 | 用途 |
+|---|---|
+| `docs\index.html` | 由 `web\email_monitor.html` 复制，对应站点根路径 `/` |
+| `docs\email_monitor.html` | 同上，对应 `/email_monitor.html` |
 
 **telegram\ —— Telegram Bot 版**
 
@@ -632,15 +649,64 @@ token 在 GitHub → Settings → Developer settings → Personal access tokens 
 
 ### 以后的同步
 
-直接双击 `sync_to_github.bat`，它会自动完成：检查敏感文件 → `git add` →
-提交（可用参数自定义说明）→ 推送。
+直接双击 `sync_to_github.bat`，它会自动完成：
+
+1. **先刷新 `docs\`**（把 `web\email_monitor.html` 复制到 `docs\index.html` 和
+   `docs\email_monitor.html`，并逐字节校验一致）
+2. 检查敏感文件有没有被误跟踪
+3. `git add` → 提交（可用参数自定义说明）→ 推送
 
 ```bat
 :: 带自定义提交说明
 sync_to_github.bat fix: 修复串行暂停问题
 ```
 
-也可以继续用常规 git 命令，两者不冲突。
+只想更新 docs 而不提交时，单独运行：
+
+```bat
+sync_docs.bat
+```
+
+也可以继续用常规 git 命令，两者不冲突——但记得改完 `web\email_monitor.html`
+之后先跑一次 `sync_docs.bat`，否则线上页面不会更新。
+
+### GitHub Pages 在线访问
+
+仓库已按「`main` 分支的 `/docs` 目录」方式发布网页版，地址：
+
+**<https://xinjugg.github.io/email/>**
+
+- `docs\index.html` → 根路径 `/`
+- `docs\email_monitor.html` → `/email_monitor.html`（两个地址都能用）
+
+首次启用（只需做一次）：GitHub 仓库 → **Settings → Pages** →
+Source 选 **Deploy from a branch** → Branch 选 **`main`**、目录选 **`/docs`** → Save。
+等 1～2 分钟，Actions 里会出现一次部署记录，成功后即可访问。
+
+> 页面是**纯静态单文件**，没有任何相对路径资源（已校验 0 个 `src`/`href` 外链），
+> 所以在 Pages 上不会出现「样式或脚本 404」的问题。
+>
+> 接码接口本身允许跨域（`Access-Control-Allow-Origin: *`），
+> 因此 HTTPS 页面可以直接请求它，不需要额外后端。
+
+**更新线上页面的正确流程**：
+
+```
+改 web\email_monitor.html
+        ↓
+运行 sync_docs.bat（或直接 sync_to_github.bat）
+        ↓
+git push
+        ↓
+GitHub Pages 自动重新部署（约 1 分钟）
+```
+
+> ⚠️ **不要直接改 `docs\` 里的文件**。下次运行 `sync_docs.bat` 会把它们覆盖掉。
+> `docs\` 是生成产物，源文件永远是 `web\email_monitor.html`。
+
+**关于公开访问的隐私**：Pages 上的页面是公开的，任何拿到链接的人都能打开。
+但每台设备的账号和验证码只存在**各自浏览器**里（页面不向任何服务器回传数据），
+所以别人打开看到的是一张空表，看不到你的邮箱和验证码。
 
 ### 哪些文件不会上传
 

@@ -11,6 +11,22 @@ echo.
 rem --- Force openssl TLS backend (this machine's schannel has cert issues) ---
 git config http.sslBackend openssl >nul 2>&1
 
+rem --- Regenerate docs\ from web\email_monitor.html so GitHub Pages
+rem     always serves the same version as the local web app ---
+echo [0/3] Refreshing docs\ for GitHub Pages...
+if exist "sync_docs.bat" (
+  call "%~dp0sync_docs.bat" /nopause
+  if errorlevel 1 (
+    echo [ERROR] Failed to refresh docs\. Fix it before syncing.
+    echo.
+    pause
+    exit /b 1
+  )
+) else (
+  echo [WARN] sync_docs.bat not found, docs\ will not be refreshed.
+)
+echo.
+
 rem --- Safety: never allow secrets to be tracked ---
 git ls-files | findstr /I /C:"bot_config.json" /C:"bot_results" >nul 2>&1
 if not errorlevel 1 (
