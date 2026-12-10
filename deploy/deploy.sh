@@ -117,14 +117,23 @@ ENV_FILE="$APP_DIR/.env"
 HAS_PROXY=0
 PROFILE_ARG=""
 
+# 往 .env 追加一行；若文件末尾缺换行，先补一个，避免两行被拼成一行
+ensure_env_line() {
+  local line="$1"
+  if [ -s "$ENV_FILE" ] && [ -n "$(tail -c 1 "$ENV_FILE" 2>/dev/null)" ]; then
+    printf '\n' >> "$ENV_FILE"
+  fi
+  printf '%s\n' "$line" >> "$ENV_FILE"
+}
+
 if [ -f "$ENV_FILE" ] && grep -qE '^PROXY_URL=(socks5|socks5h|http)://' "$ENV_FILE"; then
   HAS_PROXY=1
   PROFILE_ARG="--profile proxy"
   # 补齐派生变量（已存在则不动）
-  grep -q '^HTTP_PROXY='  "$ENV_FILE" || echo 'HTTP_PROXY=http://proxy:8080'  >> "$ENV_FILE"
-  grep -q '^HTTPS_PROXY=' "$ENV_FILE" || echo 'HTTPS_PROXY=http://proxy:8080' >> "$ENV_FILE"
-  grep -q '^NO_PROXY='    "$ENV_FILE" || echo 'NO_PROXY=api.online-disposablemail.com,online-disposablemail.com,127.0.0.1,localhost' >> "$ENV_FILE"
-  grep -q '^no_proxy='    "$ENV_FILE" || echo 'no_proxy=api.online-disposablemail.com,online-disposablemail.com,127.0.0.1,localhost' >> "$ENV_FILE"
+  grep -q '^HTTP_PROXY='  "$ENV_FILE" || ensure_env_line 'HTTP_PROXY=http://proxy:8080'
+  grep -q '^HTTPS_PROXY=' "$ENV_FILE" || ensure_env_line 'HTTPS_PROXY=http://proxy:8080'
+  grep -q '^NO_PROXY='    "$ENV_FILE" || ensure_env_line 'NO_PROXY=api.online-disposablemail.com,online-disposablemail.com,127.0.0.1,localhost'
+  grep -q '^no_proxy='    "$ENV_FILE" || ensure_env_line 'no_proxy=api.online-disposablemail.com,online-disposablemail.com,127.0.0.1,localhost'
   chmod 600 "$ENV_FILE" 2>/dev/null || true
   ok "检测到 .env 里的 PROXY_URL，Bot 将通过代理访问 Telegram"
 else
