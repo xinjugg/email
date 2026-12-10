@@ -77,6 +77,51 @@ sudo bash /opt/email-code-monitor/deploy/deploy.sh
 
 ---
 
+## 二·五、国内服务器：让 Bot 能访问 Telegram
+
+如果服务器在**中国大陆**，`api.telegram.org` 会被网络阻断（典型现象：Bot 日志停在
+`获取机器人信息中...`，或者一直刷 `getUpdates 出错`）。这时需要给 Bot 配一个代理。
+
+### 做法：在 `.env` 里填 SOCKS5 节点
+
+```bash
+cd /opt/email-code-monitor
+
+cat > .env <<'EOF'
+PROXY_URL=socks5://用户名:密码@主机:端口
+EOF
+
+chmod 600 .env
+sudo bash deploy/deploy.sh
+```
+
+`deploy.sh` 会自动：
+
+1. 补齐 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` 三个派生变量
+2. 启动 `proxy` 边车容器（gost，把 SOCKS5 转成 HTTP 代理）
+3. 给 `bot` 容器注入代理环境变量并重建
+
+`NO_PROXY` 里已经排除了接码接口域名，所以接码请求仍走直连（更快，也避免浪费代理流量）。
+
+> `.env` 已在 `.gitignore` 里，**凭据不会进仓库**。
+> 想确认生效：`docker compose logs -f bot`，出现
+> `已连接：@你的bot` 和 `开始监听消息` 就说明通了。
+
+### 验证代理是否可用（可选）
+
+```bash
+# 直接在服务器上通过节点访问 Telegram
+curl -sS --socks5-hostname "socks5://用户:密码@主机:端口" \
+     -m 20 https://api.telegram.org/ -o /dev/null -w "%{http_code}\n"
+```
+
+返回 `302` 或 `200` 说明节点可用。
+
+> 免费/共享节点可能偶发失败，Bot 自身有退避重试，偶尔报错不影响使用。
+> 如果失败频繁，换一个更稳的节点。
+
+---
+
 ## 三、必须做的两件网络配置
 
 ### 1. 阿里云安全组放行端口

@@ -1,17 +1,20 @@
 # 邮箱接码监控 —— 服务器部署编排
 #
 # 服务说明：
-#   web  nginx 托管 docs/ 里的静态页面，只监听 127.0.0.1:8080，
-#        由宿主机上已装好的 Nginx 反向代理对外（见 deploy/nginx-host.conf）。
-#   bot  Telegram 机器人，restart: unless-stopped —— 服务器开机/容器退出都会自动拉起，
-#        所以「服务器在运行，Bot 就在线」。
+#   web    nginx 托管 docs/ 里的静态页面，只监听 127.0.0.1:8080，
+#          由宿主机上已装好的 Nginx 反向代理对外（见 deploy/nginx-host.conf）。
+#   bot    Telegram 机器人，restart: unless-stopped —— 服务器开机/容器退出都会自动拉起，
+#          所以「服务器在运行，Bot 就在线」。
+#   proxy  （可选）SOCKS5 → HTTP 代理转换。国内服务器访问不了 api.telegram.org 时用。
+#          只有 .env 里配了 PROXY_URL 才会启动（compose profile: proxy）。
 #
 # 常用命令：
-#   docker compose up -d --build     构建并启动
-#   docker compose ps                查看状态
-#   docker compose logs -f bot       跟踪 Bot 日志
-#   docker compose restart bot       重启 Bot
-#   docker compose down              停止并移除容器
+#   docker compose up -d --build               构建并启动
+#   docker compose --profile proxy up -d       带代理启动
+#   docker compose ps                          查看状态
+#   docker compose logs -f bot                 跟踪 Bot 日志
+#   docker compose restart bot                 重启 Bot
+#   docker compose down                        停止并移除容器
 
 services:
   web:
@@ -31,6 +34,22 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # SOCKS5 -> HTTP 代理转换器。Bot 通过它访问 api.telegram.org。
+  # 凭据来自 .env 的 PROXY_URL，不会提交到仓库。
+  proxy:
+    image: ginuerzh/gost:latest
+    container_name: ecm-proxy
+    restart: unless-stopped
+    profiles: ["proxy"]
+    command:
+      - "-L=http://:8080"
+      - "-F=${PROXY_URL}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   bot:
     build:
       context: .
@@ -40,6 +59,11 @@ services:
     restart: unless-stopped
     environment:
       - TZ=Asia/Shanghai
+      # 配了 .env 里的 HTTPS_PROXY 时，urllib 会自动走代理
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - NO_PROXY=${NO_PROXY:-}
+      - no_proxy=${NO_PROXY:-}
     volumes:
       # 配置含 Bot token，放在宿主机上，容器只挂载不打包
       - ./telegram/bot_config.json:/app/telegram/bot_config.json

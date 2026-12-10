@@ -2,6 +2,10 @@
 telegram/bot_config.json
 **/bot_config.json
 
+# 代理凭据等运行时环境变量
+.env
+!.env.example
+
 # ---- 运行时产物 ----
 telegram/bot_results/
 **/bot_results/

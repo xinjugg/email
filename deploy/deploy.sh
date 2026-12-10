@@ -110,9 +110,36 @@ if [ "$NEED_TOKEN" -eq 1 ]; then
   warn "Bot token 还没填，本次只启动网页版"
 fi
 
+# ---------------------------------------------------------------- 代理（可选）
+# 国内服务器访问不了 api.telegram.org。若 .env 里配了 PROXY_URL，
+# 就启用 proxy 边车容器，并给 bot 注入 HTTP(S)_PROXY 环境变量。
+ENV_FILE="$APP_DIR/.env"
+HAS_PROXY=0
+PROFILE_ARG=""
+
+if [ -f "$ENV_FILE" ] && grep -qE '^PROXY_URL=(socks5|socks5h|http)://' "$ENV_FILE"; then
+  HAS_PROXY=1
+  PROFILE_ARG="--profile proxy"
+  # 补齐派生变量（已存在则不动）
+  grep -q '^HTTP_PROXY='  "$ENV_FILE" || echo 'HTTP_PROXY=http://proxy:8080'  >> "$ENV_FILE"
+  grep -q '^HTTPS_PROXY=' "$ENV_FILE" || echo 'HTTPS_PROXY=http://proxy:8080' >> "$ENV_FILE"
+  grep -q '^NO_PROXY='    "$ENV_FILE" || echo 'NO_PROXY=api.online-disposablemail.com,online-disposablemail.com,127.0.0.1,localhost' >> "$ENV_FILE"
+  grep -q '^no_proxy='    "$ENV_FILE" || echo 'no_proxy=api.online-disposablemail.com,online-disposablemail.com,127.0.0.1,localhost' >> "$ENV_FILE"
+  chmod 600 "$ENV_FILE" 2>/dev/null || true
+  ok "检测到 .env 里的 PROXY_URL，Bot 将通过代理访问 Telegram"
+else
+  [ -f "$ENV_FILE" ] && warn ".env 存在但 PROXY_URL 未配置，Bot 将直连 Telegram"
+fi
+
 # ---------------------------------------------------------------- 构建启动
 log "构建镜像（首次会慢一些）"
-$COMPOSE build
+$COMPOSE $PROFILE_ARG build
+
+if [ "$HAS_PROXY" -eq 1 ]; then
+  log "启动 proxy 容器（SOCKS5 -> HTTP）"
+  $COMPOSE --profile proxy up -d proxy
+  ok "proxy 已启动"
+fi
 
 log "启动 web 容器"
 $COMPOSE up -d web
@@ -120,7 +147,7 @@ ok "web 已启动"
 
 if [ "$NEED_TOKEN" -eq 0 ]; then
   log "启动 bot 容器"
-  $COMPOSE up -d bot
+  $COMPOSE up -d --force-recreate bot
   ok "bot 已启动"
 fi
 
@@ -190,6 +217,11 @@ if [ "$NEED_TOKEN" -eq 1 ]; then
 else
   echo " Bot 已启动，服务器在线即在运行。看日志："
   echo "     cd $APP_DIR && $COMPOSE logs -f bot"
+fi
+if [ "$HAS_PROXY" -eq 1 ]; then
+  echo " Bot 走代理：proxy 容器 -> $ENV_FILE 里的 PROXY_URL"
+else
+  echo " Bot 直连 Telegram（境外服务器可用；国内服务器需在 .env 配 PROXY_URL）"
 fi
 echo
 echo " 常用命令（在 $APP_DIR 下执行）："
