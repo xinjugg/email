@@ -26,6 +26,16 @@ email-code-monitor\
 │   ├── start_bot.bat          启动器
 │   └── bot_results\           导出结果（自动生成）
 │
+├── deploy\                    服务器部署（Docker）
+│   ├── Dockerfile.web         nginx 静态站镜像
+│   ├── Dockerfile.bot         Telegram Bot 镜像
+│   ├── web-nginx.conf         容器内 nginx 配置
+│   ├── nginx-host.conf        宿主机 Nginx 反代样例
+│   ├── deploy.sh              一键部署脚本
+│   └── README_服务器部署.md    详细部署步骤
+│
+├── docker-compose.yml         编排 web + bot 两个容器
+├── .dockerignore              避免敏感文件进镜像
 ├── sync_docs.bat              把 web 的 HTML 同步到 docs（供 Pages 部署）
 ├── sync_to_github.bat         一键同步 docs + 提交 + 推送到 GitHub
 ├── README_邮箱接码监控.md      本说明
@@ -627,6 +637,40 @@ python email_code_monitor.py accounts.txt --once
 | `telegram\bot_config.json` | 机器人配置（本地私有，已被 .gitignore 排除） |
 | `telegram\start_bot.bat` | 启动器（未填 token 时会自动打开配置） |
 | `telegram\bot_results\` | 导出/导出的结果文件（运行后自动生成） |
+
+---
+
+## 部署到云服务器（Docker）
+
+仓库里已内置完整部署套件，适用于已装 Docker + Nginx 的 Linux 服务器
+（已在 Alibaba Cloud Linux 4 上验证配置）。
+
+```bash
+# 服务器上执行
+dnf install -y git
+git clone --depth=1 https://github.com/xinjugg/email.git /opt/email-code-monitor
+cd /opt/email-code-monitor
+sudo bash deploy/deploy.sh --with-nginx
+```
+
+首次运行会提示填 Bot token：
+
+```bash
+vi /opt/email-code-monitor/telegram/bot_config.json   # 把 token 换成真实值
+sudo bash /opt/email-code-monitor/deploy/deploy.sh    # 重跑，启动 Bot
+```
+
+部署后：
+
+- 网页：宿主机 Nginx（80/443）→ Docker nginx 容器（127.0.0.1:8080）
+- Bot：独立容器，`restart: unless-stopped`，**服务器在线即自动运行**
+- 记得在阿里云**安全组放行 80/443**
+
+**完整步骤、HTTPS 配置、从本地迁移配置、排错清单**见
+[`deploy/README_服务器部署.md`](deploy/README_服务器部署.md)。
+
+> ⚠️ 同一个 Bot token 只能有一个地方在轮询。服务器上的 Bot 启动后，
+> 请关掉本机 Windows 上的 `telegram\start_bot.bat`，否则会 409 Conflict。
 
 ---
 

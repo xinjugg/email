@@ -1,0 +1,39 @@
+# Telegram Bot 镜像
+#
+# 项目只用 Python 标准库，不需要 pip install，镜像很小。
+# 目录结构要和本地一致：
+#   /app/telegram/telegram_bot.py
+#   /app/cli/email_code_monitor.py      <- Bot 会去 ../cli 找这个引擎
+#
+# 真实的 bot_config.json 不打进镜像，运行时用 volume 挂载（见 docker-compose.yml）。
+
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TZ=Asia/Shanghai
+
+# tzdata 让「到件时间」按东八区正确显示
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tzdata ca-certificates \
+    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
+    && echo $TZ > /etc/timezone \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# 接码引擎（telegram_bot.py 按 HERE -> ../cli -> .. 的顺序查找）
+COPY cli/ /app/cli/
+
+# 机器人本体（只拷脚本，不拷本地配置/结果）
+COPY telegram/telegram_bot.py /app/telegram/telegram_bot.py
+
+# 结果目录（会被 volume 覆盖，这里建好保证权限正常）
+RUN mkdir -p /app/telegram/bot_results
+
+# 以非 root 运行，降低风险
+RUN useradd --create-home --uid 10001 botuser \
+    && chown -R botuser:botuser /app
+USER botuser
+
+CMD ["python", "-u", "/app/telegram/telegram_bot.py"]

@@ -1,0 +1,52 @@
+# 邮箱接码监控 —— 服务器部署编排
+#
+# 服务说明：
+#   web  nginx 托管 docs/ 里的静态页面，只监听 127.0.0.1:8080，
+#        由宿主机上已装好的 Nginx 反向代理对外（见 deploy/nginx-host.conf）。
+#   bot  Telegram 机器人，restart: unless-stopped —— 服务器开机/容器退出都会自动拉起，
+#        所以「服务器在运行，Bot 就在线」。
+#
+# 常用命令：
+#   docker compose up -d --build     构建并启动
+#   docker compose ps                查看状态
+#   docker compose logs -f bot       跟踪 Bot 日志
+#   docker compose restart bot       重启 Bot
+#   docker compose down              停止并移除容器
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    image: email-code-monitor/web:latest
+    container_name: ecm-web
+    restart: unless-stopped
+    ports:
+      # 默认只绑本机回环，外部访问统一走宿主机 Nginx。
+      # 若想直接暴露端口：WEB_BIND=0.0.0.0 docker compose up -d
+      - "${WEB_BIND:-127.0.0.1}:8080:80"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  bot:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.bot
+    image: email-code-monitor/bot:latest
+    container_name: ecm-bot
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      # 配置含 Bot token，放在宿主机上，容器只挂载不打包
+      - ./telegram/bot_config.json:/app/telegram/bot_config.json
+      # 导出的结果文件持久化到宿主机
+      - ./telegram/bot_results:/app/telegram/bot_results
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

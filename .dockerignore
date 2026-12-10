@@ -1,0 +1,23 @@
+# 构建上下文排除项：减小镜像体积，且避免把敏感文件烤进镜像
+
+.git
+.gitignore
+.gitattributes
+**/__pycache__
+**/*.pyc
+**/*.pyo
+
+# 真实配置里有 Bot token，绝不能进镜像（运行时用 volume 挂载）
+telegram/bot_config.json
+telegram/bot_results
+
+# 运行产物
+code_result_*.csv
+code_result_*.txt
+
+# 网页本地版不需要进镜像（线上用 docs/）
+web/
+
+# 文档与批处理脚本
+*.md
+*.bat

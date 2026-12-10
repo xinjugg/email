@@ -2,6 +2,27 @@
 
 本文件记录各版本的功能变更。
 
+## 2026-12-10
+
+### 新增
+
+- **云服务器 Docker 部署套件**
+  - `docker-compose.yml`：编排 web（nginx 静态站）+ bot（Telegram）两个服务
+  - `deploy/Dockerfile.web`：nginx:alpine，托管 `docs/` 页面，内置 gzip 与安全响应头
+  - `deploy/Dockerfile.bot`：python:3.12-slim，仅标准库无 pip 依赖，非 root 运行
+  - `deploy/deploy.sh`：一键拉代码 → 建镜像 → 启动容器 → 可选配置宿主机 Nginx 反代
+  - `deploy/nginx-host.conf`：宿主机 Nginx 反代样例（含 HTTPS/certbot 说明）
+  - `deploy/README_服务器部署.md`：完整部署与排错文档
+
+### 设计要点
+
+- web 容器只监听 `127.0.0.1:8080`，外部统一由宿主机 Nginx 反代，复用已有 Nginx 与证书
+- bot 容器 `restart: unless-stopped`，服务器开机即自动拉起，无需手动启动
+- Bot token 不打进镜像：`bot_config.json` 与 `bot_results/` 用 volume 挂载，
+  并在 `.dockerignore` 中排除
+- `.gitattributes` 增加 `*.sh`/`Dockerfile*`/`*.yml` 强制 LF，避免 Linux 上
+  `$'\r': command not found`
+
 ## 2026-12-07（下午）
 
 ### 新增
