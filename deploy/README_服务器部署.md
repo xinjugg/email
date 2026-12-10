@@ -92,15 +92,24 @@ sudo bash /opt/email-code-monitor/deploy/deploy.sh
 
 ### 2. 宿主机 Nginx 反代
 
-`deploy.sh --with-nginx` 已经帮你做了，它会把配置写到
-`/etc/nginx/conf.d/email-code-monitor.conf` 并 `nginx -t && systemctl reload nginx`。
+`deploy.sh --with-nginx` 会自动识别三种常见布局并写对位置：
 
-如果想自己配或改用域名，参考 `deploy/nginx-host.conf`，关键是把 `server_name` 改成你的域名：
+| 环境 | 配置目录 |
+|---|---|
+| 宝塔面板（`/www/server/panel`） | `/www/server/panel/vhost/nginx/email-code-monitor.conf` |
+| RHEL / CentOS / Alinux | `/etc/nginx/conf.d/email-code-monitor.conf` |
+| Debian / Ubuntu | `/etc/nginx/sites-enabled/email-code-monitor.conf` |
+
+写入后会先 `nginx -t` 校验，通过才 reload（宝塔环境优先用
+`/www/server/nginx/sbin/nginx`）。
+
+手动配置的话参考 `deploy/nginx-host.conf`，核心是把 `server_name` 改成你的域名
+（没有域名就保留 `_`），并让 `listen 80 default_server;` 命中未匹配的请求：
 
 ```nginx
 server {
-    listen 80;
-    server_name your-domain.com;      # ← 改成你的域名或公网 IP
+    listen 80 default_server;
+    server_name _;                    # ← 有域名就改成域名
 
     location / {
         proxy_pass http://127.0.0.1:8080;
@@ -111,6 +120,9 @@ server {
     }
 }
 ```
+
+> 宝塔用户也可以不用脚本：在「网站 → 添加站点」建一个站点，再进站点设置 →
+> 反向代理 → 目标 URL 填 `http://127.0.0.1:8080`，效果一样，而且面板里可管。
 
 ---
 

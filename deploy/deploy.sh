@@ -128,12 +128,40 @@ fi
 if [ "$WITH_NGINX" -eq 1 ]; then
   log "配置宿主机 Nginx 反向代理"
   command -v nginx >/dev/null 2>&1 || die "未找到 nginx"
-  TARGET=/etc/nginx/conf.d/email-code-monitor.conf
+
+  # 三种常见布局：宝塔面板 / RHEL 系 / Debian 系
+  if [ -d /www/server/panel/vhost/nginx ]; then
+    NGX_DIR=/www/server/panel/vhost/nginx
+    NGX_KIND="宝塔面板"
+  elif [ -d /etc/nginx/conf.d ]; then
+    NGX_DIR=/etc/nginx/conf.d
+    NGX_KIND="RHEL 系"
+  elif [ -d /etc/nginx/sites-enabled ]; then
+    NGX_DIR=/etc/nginx/sites-enabled
+    NGX_KIND="Debian 系"
+  else
+    die "没找到可用的 nginx 配置目录（已查宝塔 / conf.d / sites-enabled）"
+  fi
+  ok "检测到 nginx 布局：$NGX_KIND -> $NGX_DIR"
+
+  TARGET="$NGX_DIR/email-code-monitor.conf"
   sed "s/server_name _;/server_name ${SERVER_NAME:-_};/" \
       "$APP_DIR/deploy/nginx-host.conf" > "$TARGET"
   ok "已写入 $TARGET（server_name=${SERVER_NAME:-_}）"
-  nginx -t
-  systemctl reload nginx
+
+  # 宝塔自带二进制在 /www/server/nginx/sbin/nginx，优先用它校验/重载
+  if [ -x /www/server/nginx/sbin/nginx ]; then
+    NGX_BIN=/www/server/nginx/sbin/nginx
+  else
+    NGX_BIN=nginx
+  fi
+
+  "$NGX_BIN" -t || die "nginx 配置检查未通过，请查看上面的报错"
+  if systemctl list-unit-files 2>/dev/null | grep -q '^nginx\.service'; then
+    systemctl reload nginx
+  else
+    "$NGX_BIN" -s reload
+  fi
   ok "nginx 已重载"
 fi
 
