@@ -381,7 +381,7 @@ class Bot:
         ]
         try:
             self.call("setMyCommands", {"commands": cmds}, timeout=20)
-        except TgError as exc:
+        except Exception as exc:
             log(f"setMyCommands 失败（不影响使用）：{exc}")
 
 
@@ -607,19 +607,41 @@ class CodeBot:
         return self.role(chat_id) in ("owner", "user")
 
     # -- 更新循环 ---------------------------------------------------------
+    def _connect_with_retry(self) -> dict:
+        """获取机器人信息；网络抖动（代理不稳）时自动重试，不直接让进程退出。"""
+        delays = [2, 3, 5, 8, 12, 20, 30, 30, 30, 30]
+        last_err = None
+        for attempt in range(1, len(delays) + 2):
+            try:
+                me = self.bot.call("getMe", {}, timeout=30) or {}
+                log(f"已连接：@{me.get('username')}（{me.get('first_name')}）")
+                return me
+            except TgError as exc:
+                if exc.code == 401:
+                    raise SystemExit(
+                        "[错误] token 无效（401 Unauthorized），请检查 bot_config.json 里的 token"
+                    )
+                last_err = exc
+            except Exception as exc:      # 网络错误、代理隧道失败等
+                last_err = exc
+            if attempt <= len(delays):
+                wait = delays[attempt - 1]
+                log(f"连接 Telegram 失败（{last_err}），{wait}s 后重试（第 {attempt} 次）")
+                time.sleep(wait)
+        raise SystemExit(
+            f"[错误] 多次尝试仍无法连接 Telegram：{last_err}\n"
+            f"  1) 检查网络能否访问 {self.bot.api_base}\n"
+            f"  2) 国内服务器需要在 .env 里配置 PROXY_URL\n"
+            f"  3) 确认 bot_config.json 里的 token 正确"
+        )
+
     def run(self) -> None:
         log("获取机器人信息中...")
-        try:
-            self.me = self.bot.call("getMe", {}, timeout=30) or {}
-            log(f"已连接：@{self.me.get('username')}（{self.me.get('first_name')}）")
-        except TgError as exc:
-            raise SystemExit(
-                f"[错误] 无法连接 Telegram：{exc}\n"
-                f"请检查 bot_config.json 里的 token 是否正确、网络能否访问 {self.bot.api_base}"
-            )
+        self.me = self._connect_with_retry()
+
         try:
             self.bot.call("deleteWebhook", {"drop_pending_updates": False}, timeout=20)
-        except TgError:
+        except Exception:
             pass
         self.bot.set_commands()
         log("开始监听消息（Ctrl+C 退出）...")
