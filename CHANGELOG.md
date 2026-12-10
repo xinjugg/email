@@ -2,6 +2,35 @@
 
 本文件记录各版本的功能变更。
 
+## 2026-12-10（下午）
+
+### 实际部署记录
+
+已部署到阿里云服务器（Alibaba Cloud Linux 4，深圳）：
+- 公网访问：<http://47.112.165.9/>
+- 代码目录：`/opt/email-code-monitor`
+- 容器：`ecm-web`（网页）、`ecm-bot`（Telegram）、`ecm-proxy`（SOCKS5→HTTP）
+- 宿主机 Nginx：宝塔面板，配置在 `/www/server/panel/vhost/nginx/email-code-monitor.conf`
+
+### 修复
+
+- **Bot 启动时连接 Telegram 支持自动重试**
+  - 代理节点偶发失败时，`getMe` 单次失败会导致进程退出、容器反复重启
+  - 改为指数退避重试（10 次，最长约 2.5 分钟），401 仍立即报错退出
+  - `deleteWebhook` / `setMyCommands` 的异常收敛为不致命
+
+- **`.env` 末尾缺换行导致代理地址与下一个变量拼接**
+  - `deploy.sh` 追加派生变量前先检查文件末尾换行
+  - 否则 `PROXY_URL` 与 `HTTP_PROXY` 会拼成一行，gost 报 `none node available`
+
+### 新增
+
+- **SOCKS5 代理边车容器**（`deploy` 增强）
+  - `docker-compose.yml` 增加 `proxy` 服务（gost，SOCKS5 → HTTP），用 compose profile 控制
+  - `bot` 容器注入 `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`，urllib 自动走代理
+  - `NO_PROXY` 排除接码接口域名，接码请求仍走直连
+  - 新增 `.env.example`；凭据放 `.env`（已 gitignore，不进仓库）
+
 ## 2026-12-10
 
 ### 新增
