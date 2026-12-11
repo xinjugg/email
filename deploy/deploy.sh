@@ -130,10 +130,12 @@ if [ -f "$ENV_FILE" ] && grep -qE '^PROXY_URL=(socks5|socks5h|http)://' "$ENV_FI
   HAS_PROXY=1
   PROFILE_ARG="--profile proxy"
   # 补齐派生变量（已存在则不动）
+  # 接码接口域名一律直连（不该走代理）：旧格式 disposablemail + 新格式 b2u.me / bhdata
+  DIRECT_DOMAINS="api.online-disposablemail.com,online-disposablemail.com,b2u.me,bsh.bhdata.com,bhdata.com,127.0.0.1,localhost"
   grep -q '^HTTP_PROXY='  "$ENV_FILE" || ensure_env_line 'HTTP_PROXY=http://proxy:8080'
   grep -q '^HTTPS_PROXY=' "$ENV_FILE" || ensure_env_line 'HTTPS_PROXY=http://proxy:8080'
-  grep -q '^NO_PROXY='    "$ENV_FILE" || ensure_env_line 'NO_PROXY=api.online-disposablemail.com,online-disposablemail.com,127.0.0.1,localhost'
-  grep -q '^no_proxy='    "$ENV_FILE" || ensure_env_line 'no_proxy=api.online-disposablemail.com,online-disposablemail.com,127.0.0.1,localhost'
+  grep -q '^NO_PROXY='    "$ENV_FILE" || ensure_env_line "NO_PROXY=$DIRECT_DOMAINS"
+  grep -q '^no_proxy='    "$ENV_FILE" || ensure_env_line "no_proxy=$DIRECT_DOMAINS"
   chmod 600 "$ENV_FILE" 2>/dev/null || true
   ok "检测到 .env 里的 PROXY_URL，Bot 将通过代理访问 Telegram"
 else

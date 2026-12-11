@@ -21,6 +21,13 @@
   `code:0` 但 `data.result` 为 `null` 时继续等，不误报
 - 新增「A 系 / B 系」判定说明与「以后遇到新接口怎么加」清单到 README
 
+### 部署
+
+- **`NO_PROXY` 补全新接口域名**：加入 `b2u.me`、`bsh.bhdata.com`、`bhdata.com`
+  - 否则 Bot 的取码请求会被 `HTTP_PROXY` 带进代理，白白多一跳，还受代理节点稳定性影响
+  - `deploy/deploy.sh` 自动补齐时改用统一变量写入完整列表；`.env.example` 同步注明
+  - 注意：脚本只在 `NO_PROXY` 缺失时才补，**已有的 `.env` 需手工更新**
+
 ## 2026-12-10（下午）
 
 ### 实际部署记录
