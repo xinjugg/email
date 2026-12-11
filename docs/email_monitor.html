@@ -150,7 +150,7 @@
       <h2>账号导入</h2>
       <div class="dropzone" id="drop">点击选择文件，或把 .txt 拖到这里</div>
       <input type="file" id="file" accept=".txt,.csv,text/plain" hidden>
-      <textarea id="input" spellcheck="false" placeholder="每行一个账号：&#10;邮箱----接码链接&#10;&#10;例如：&#10;abc@gmail.com----https://api.xxx.com/api/latest/code?orderId=123"></textarea>
+      <textarea id="input" spellcheck="false" placeholder="每行一个账号：&#10;邮箱----接码链接&#10;&#10;例如：&#10;abc@gmail.com----https://api.xxx.com/api/latest/code?orderId=123&#10;WilcoxGertrudis18@outlook.com----https://b2u.me/dNb8Qk"></textarea>
       <div class="row" style="margin-top:9px">
         <button id="btnParse" class="primary" style="flex:1">解析账号</button>
         <button id="btnClear">清空</button>
@@ -239,7 +239,9 @@
 
 /* ============================ 常量与工具 ============================ */
 
-const CODE_FIELDS = ['code','verificationCode','verification_code','verifyCode','verify_code','otp','pin','captcha'];
+/* 验证码字段：code = A 系（data.code），result = B 系（data.result，如 {"result":"26104","id":"1526-77-Inbox"}）
+   id 属于元数据，已在 META_FIELDS 排除，不会被当成验证码 */
+const CODE_FIELDS = ['code','verificationCode','verification_code','verifyCode','verify_code','otp','pin','captcha','result'];
 const TEXT_FIELDS = ['content','text','body','message','emailContent','email_content','mail','html','subject','title'];
 const META_FIELDS = ['receiveTimestamp','receive_timestamp','timestamp','time','date','id','orderId','order_id','uid','mid','messageId','message_id','createTime','create_time','sendTime','send_time'];
 
@@ -324,12 +326,19 @@ const INVALID_MSG_HINTS = [
   'not exist','does not exist','not found','邮箱失效','邮箱已失效','邮箱不存在'
 ];
 
+function normalizeApiCode(payload) {
+  let code = payload ? payload.code : null;
+  if (typeof code === 'string' && /^\d+$/.test(code.trim())) code = parseInt(code.trim(), 10);
+  return typeof code === 'number' ? code : null;
+}
+
 function isInvalid(payload) {
   // 邮箱失效是永久终态，不能继续轮询
+  // 注意：B 系（b2u.me/bhdata）等待态是 {"code":7,"msg":"没有发现匹配的邮件。"}，
+  // 只是“这一轮没匹配到邮件”，不是失效，别把它加进失效文案
   if (!payload || typeof payload !== 'object') return false;
-  let code = payload.code;
-  if (typeof code === 'string' && /^\d+$/.test(code.trim())) code = parseInt(code.trim(), 10);
-  if (typeof code === 'number' && INVALID_API_CODES.includes(code)) return true;
+  const code = normalizeApiCode(payload);
+  if (code !== null && INVALID_API_CODES.includes(code)) return true;
   const msg = String(payload.msg || '').toLowerCase();
   return INVALID_MSG_HINTS.some(h => msg.includes(h));
 }
@@ -337,7 +346,9 @@ function isInvalid(payload) {
 function isWaiting(payload) {
   // 失效优先：绝不能继续等
   if (isInvalid(payload)) return false;
-  // 只要能签出验证码就算收到，否则一律继续等
+  // 只要能签出验证码就算收到，否则一律继续等。
+  // 典型等待态：A 系 {"code":401,...,"data":null}、B 系 {"code":7,"msg":"没有发现匹配的邮件。"}
+  // 另含“接口已成功但码还没就绪”（code 200/0 却签不出码）与正文解析未完成的情况。
   return !extractCode(payload);
 }
 

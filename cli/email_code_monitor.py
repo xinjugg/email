@@ -8,10 +8,16 @@
 
     rodrigueziuw343@gmail.com----https://api.online-disposablemail.com/api/latest/code?orderId=2128670957729816578
 
-并发轮询每条链接，实时判断接口返回：
+并发轮询每条链接，实时判断接口返回。已适配两类接口（新增接口按同格式登记即可）：
 
-    等待验证码：{"code": 401, "msg": "Waiting to receive verification code", "data": null}
-    已收到    ：{"code": 200, "msg": "...", "data": {"code": "12340", ...}}
+  A. online-disposablemail 系
+     等待验证码：{"code": 401, "msg": "Waiting to receive verification code", "data": null}
+     已收到    ：{"code": 200, "msg": "...", "data": {"code": "12340", ...}}
+     邮箱失效  ：{"code": 403, "msg": "The email is no longer valid and cannot be used", "data": null}
+
+  B. b2u.me / bhdata 系（账号链接是短链，服务端 302 跳到 bsh.bhdata.com，验证码在 data.result）
+     等待验证码：{"code": 7, "msg": "没有发现匹配的邮件。"}
+     已收到    ：{"code": 0, "data": {"result": "26104", "id": "1526-77-Inbox"}}
 
 一旦某条链接返回了验证码，立即在控制台高亮提示（带响铃），并写入结果文件。
 
@@ -63,7 +69,11 @@ EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 URL_RE = re.compile(r"https?://[^\s\"'<>]+")
 
 # 认为是“还没收到验证码”的接口 code
-WAITING_API_CODES = {401}
+#   401 = A 系（online-disposablemail）等待中
+#     7 = B 系（b2u.me / bhdata）“没有发现匹配的邮件”
+# 注意：B 系成功是 code=0（验证码在 data.result），A 系成功是 code=200（验证码在 data.code），
+# 但“是否收到”的最终判据始终是能否签出验证码，不靠这两个成功码。
+WAITING_API_CODES = {401, 7}
 
 # 邮箱已失效——永久终态，不再重试
 INVALID_API_CODES = {403, 404, 410}
@@ -87,9 +97,12 @@ INVALID_MSG_HINTS = (
 )
 
 # 可能存验证码的字段名
+#   "code"   = A 系（data.code 就是验证码）
+#   "result" = B 系（data.result 就是验证码，如 {"result":"26104","id":"1526-77-Inbox"}）
+#   "id" 属于元数据，已在 META_FIELDS 中排除，不会被当成验证码
 CODE_FIELDS = (
     "code", "verificationCode", "verification_code", "verifyCode",
-    "verify_code", "otp", "pin", "password", "captcha",
+    "verify_code", "otp", "pin", "password", "captcha", "result",
 )
 
 # 可能承载邮件正文的字段名
@@ -388,7 +401,12 @@ def is_invalid(payload: dict) -> bool:
     """判断邮箱是否已失效（永久终态）。
 
     典型返回：
-        {"code": 403, "msg": "The email is no longer valid and cannot be used", "data": null}
+        A 系 {"code": 403, "msg": "The email is no longer valid and cannot be used", "data": null}
+        B 系 链接失效时返回 {"code": 404, "msg": "unknown action."}（同样按终态处理）
+
+    注意：B 系等待态是 {"code": 7, "msg": "没有发现匹配的邮件。"}，
+    意思是“这一轮没匹配到邮件”，**不是**邮箱失效，文案里也没有失效特征词，
+    因此不会被误判；后续扩展失效文案时也不要往里加“没有发现”之类的中性词。
     """
     code = payload.get("code")
     msg = str(payload.get("msg") or "")
@@ -424,15 +442,17 @@ def is_waiting(payload: dict) -> bool:
     if extract_code(payload):
         return False
 
-    # 取不到验证码：只要接口还在说等待，或 data 为空，就算等待
+    # 取不到验证码，一律继续等：
+    #   1) code 明确是等待态（A 系 401 / B 系 7）
+    #   2) data 为空 —— A 系等待时 data=null；B 系等待时根本没有 data 字段
+    #   3) msg 里带 wait
+    #   4) data 有内容但还没有数字（接口已成功、正文解析未就绪）
     if isinstance(code, int) and code in WAITING_API_CODES:
         return True
     if data in (None, "", [], {}):
         return True
     if "wait" in msg:
         return True
-
-    # data 有内容但没有数字（正文还没解析出来），继续等
     return True
 
 
