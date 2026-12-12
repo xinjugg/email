@@ -316,12 +316,23 @@ function extractCode(payload) {
     const f = findDigitCode(data);
     if (f) return f;
   }
-  return findDigitCode(payload.msg);
+  return findDigitCode(payloadMsg(payload));
 }
 
-const INVALID_API_CODES = [403, 404, 410];
+/* 接口文案字段：A/B 系用 msg，C 系（api.okotp.com）用 message */
+function payloadMsg(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  for (const k of ['msg', 'message']) {
+    const v = payload[k];
+    if (v !== null && v !== undefined && v !== '') return String(v);
+  }
+  return '';
+}
+
+const INVALID_API_CODES = [403, 404, 410, 521];
 const INVALID_MSG_HINTS = [
   'no longer valid','not valid','invalid email','email is invalid',
+  'email dead','email is dead',
   'cannot be used','can not be used','email expired','has expired',
   'not exist','does not exist','not found','邮箱失效','邮箱已失效','邮箱不存在'
 ];
@@ -336,10 +347,11 @@ function isInvalid(payload) {
   // 邮箱失效是永久终态，不能继续轮询
   // 注意：B 系（b2u.me/bhdata）等待态是 {"code":7,"msg":"没有发现匹配的邮件。"}，
   // 只是“这一轮没匹配到邮件”，不是失效，别把它加进失效文案
+  // C 系（api.okotp.com）失效是 {"code":521,"message":"Email dead"}
   if (!payload || typeof payload !== 'object') return false;
   const code = normalizeApiCode(payload);
   if (code !== null && INVALID_API_CODES.includes(code)) return true;
-  const msg = String(payload.msg || '').toLowerCase();
+  const msg = payloadMsg(payload).toLowerCase();
   return INVALID_MSG_HINTS.some(h => msg.includes(h));
 }
 
@@ -347,7 +359,8 @@ function isWaiting(payload) {
   // 失效优先：绝不能继续等
   if (isInvalid(payload)) return false;
   // 只要能签出验证码就算收到，否则一律继续等。
-  // 典型等待态：A 系 {"code":401,...,"data":null}、B 系 {"code":7,"msg":"没有发现匹配的邮件。"}
+  // 典型等待态：A 系 {"code":401,...,"data":null}、B 系 {"code":7,"msg":"没有发现匹配的邮件。"}、
+  // C 系 {"code":520,"message":"Waiting for verification code"}
   // 另含“接口已成功但码还没就绪”（code 200/0 却签不出码）与正文解析未完成的情况。
   return !extractCode(payload);
 }
@@ -619,7 +632,7 @@ async function pollOne(a) {
       return;
     }
 
-    a.msg = String(payload.msg == null ? '' : payload.msg);
+    a.msg = payloadMsg(payload);
     a.apiCode = (payload.code === null || payload.code === undefined) ? '' : String(payload.code);
     a.dataText = dataAsText(payload);
 

@@ -8,7 +8,7 @@
 
     rodrigueziuw343@gmail.com----https://api.online-disposablemail.com/api/latest/code?orderId=2128670957729816578
 
-并发轮询每条链接，实时判断接口返回。已适配两类接口（新增接口按同格式登记即可）：
+并发轮询每条链接，实时判断接口返回。已适配三类接口（新增接口按同格式登记即可）：
 
   A. online-disposablemail 系
      等待验证码：{"code": 401, "msg": "Waiting to receive verification code", "data": null}
@@ -18,6 +18,11 @@
   B. b2u.me / bhdata 系（账号链接是短链，服务端 302 跳到 bsh.bhdata.com，验证码在 data.result）
      等待验证码：{"code": 7, "msg": "没有发现匹配的邮件。"}
      已收到    ：{"code": 0, "data": {"result": "26104", "id": "1526-77-Inbox"}}
+
+  C. api.okotp.com 系（文案字段是 message，不是 msg；验证码在 data.code）
+     等待验证码：{"code": 520, "message": "Waiting for verification code", "requestId": "..."}
+     已收到    ：{"code": 0, "message": "success", "data": {"code": "39821", "receiveTimestamp": "..."}, "requestId": "..."}
+     邮箱失效  ：{"code": 521, "message": "Email dead", "requestId": "..."}
 
 一旦某条链接返回了验证码，立即在控制台高亮提示（带响铃），并写入结果文件。
 
@@ -71,12 +76,15 @@ URL_RE = re.compile(r"https?://[^\s\"'<>]+")
 # 认为是“还没收到验证码”的接口 code
 #   401 = A 系（online-disposablemail）等待中
 #     7 = B 系（b2u.me / bhdata）“没有发现匹配的邮件”
-# 注意：B 系成功是 code=0（验证码在 data.result），A 系成功是 code=200（验证码在 data.code），
-# 但“是否收到”的最终判据始终是能否签出验证码，不靠这两个成功码。
-WAITING_API_CODES = {401, 7}
+#   520 = C 系（api.okotp.com）“Waiting for verification code”
+# 注意：成功码各家不同（A 系 200、B 系 0、C 系 0），验证码分别在 data.code / data.result / data.code，
+# 但“是否收到”的最终判据始终是能否签出验证码，不靠成功码。
+WAITING_API_CODES = {401, 7, 520}
 
 # 邮箱已失效——永久终态，不再重试
-INVALID_API_CODES = {403, 404, 410}
+#   403/404/410 = A 系（含链接失效时的 404 unknown action）
+#   521         = C 系“Email dead”
+INVALID_API_CODES = {403, 404, 410, 521}
 
 # 邮箱失效的文案特征（接口换 code 时兜底）
 INVALID_MSG_HINTS = (
@@ -84,6 +92,8 @@ INVALID_MSG_HINTS = (
     "not valid",
     "invalid email",
     "email is invalid",
+    "email dead",
+    "email is dead",
     "cannot be used",
     "can not be used",
     "email expired",
@@ -330,6 +340,15 @@ def find_digit_code(value) -> str:
     return ""
 
 
+def payload_msg(payload: dict) -> str:
+    """接口文案字段：A/B 系用 msg，C 系（api.okotp.com）用 message。"""
+    for key in ("msg", "message"):
+        value = payload.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
 def extract_code(payload: dict) -> str:
     """从接口返回里提取验证码；找不到返回空字符串。"""
     data = payload.get("data")
@@ -362,7 +381,7 @@ def extract_code(payload: dict) -> str:
         if found:
             return found
 
-    found = find_digit_code(payload.get("msg"))
+    found = find_digit_code(payload_msg(payload))
     if found:
         return found
     return ""
@@ -403,14 +422,14 @@ def is_invalid(payload: dict) -> bool:
     典型返回：
         A 系 {"code": 403, "msg": "The email is no longer valid and cannot be used", "data": null}
         B 系 链接失效时返回 {"code": 404, "msg": "unknown action."}（同样按终态处理）
+        C 系 {"code": 521, "message": "Email dead", "requestId": "..."}
 
     注意：B 系等待态是 {"code": 7, "msg": "没有发现匹配的邮件。"}，
     意思是“这一轮没匹配到邮件”，**不是**邮箱失效，文案里也没有失效特征词，
     因此不会被误判；后续扩展失效文案时也不要往里加“没有发现”之类的中性词。
     """
     code = payload.get("code")
-    msg = str(payload.get("msg") or "")
-    lower = msg.lower()
+    lower = payload_msg(payload).lower()
 
     if isinstance(code, str) and code.strip().isdigit():
         code = int(code.strip())
@@ -429,7 +448,7 @@ def is_waiting(payload: dict) -> bool:
     这样 data 里只有时间戳/空正文（解析未完成）时不会误报。
     """
     code = payload.get("code")
-    msg = str(payload.get("msg") or "").lower()
+    msg = payload_msg(payload).lower()
     data = payload.get("data")
 
     if isinstance(code, str) and code.strip().isdigit():
@@ -443,9 +462,9 @@ def is_waiting(payload: dict) -> bool:
         return False
 
     # 取不到验证码，一律继续等：
-    #   1) code 明确是等待态（A 系 401 / B 系 7）
-    #   2) data 为空 —— A 系等待时 data=null；B 系等待时根本没有 data 字段
-    #   3) msg 里带 wait
+    #   1) code 明确是等待态（A 系 401 / B 系 7 / C 系 520）
+    #   2) data 为空 —— A 系等待时 data=null；B、C 系等待时根本没有 data 字段
+    #   3) 文案里带 wait
     #   4) data 有内容但还没有数字（接口已成功、正文解析未就绪）
     if isinstance(code, int) and code in WAITING_API_CODES:
         return True
@@ -482,7 +501,7 @@ def poll_one(acc: Account, req_timeout: float) -> Account:
         return acc
 
     acc.raw = text[:4000]
-    acc.msg = str(payload.get("msg") or "")
+    acc.msg = payload_msg(payload)
     api_code = payload.get("code")
     try:
         acc.api_code = int(api_code) if api_code is not None else None

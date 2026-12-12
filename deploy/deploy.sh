@@ -130,8 +130,8 @@ if [ -f "$ENV_FILE" ] && grep -qE '^PROXY_URL=(socks5|socks5h|http)://' "$ENV_FI
   HAS_PROXY=1
   PROFILE_ARG="--profile proxy"
   # 补齐派生变量（已存在则不动）
-  # 接码接口域名一律直连（不该走代理）：旧格式 disposablemail + 新格式 b2u.me / bhdata
-  DIRECT_DOMAINS="api.online-disposablemail.com,online-disposablemail.com,b2u.me,bsh.bhdata.com,bhdata.com,127.0.0.1,localhost"
+  # 接码接口域名一律直连（不该走代理）：旧格式 disposablemail + 新格式 b2u.me/bhdata + okotp
+  DIRECT_DOMAINS="api.online-disposablemail.com,online-disposablemail.com,b2u.me,bsh.bhdata.com,bhdata.com,api.okotp.com,okotp.com,127.0.0.1,localhost"
   grep -q '^HTTP_PROXY='  "$ENV_FILE" || ensure_env_line 'HTTP_PROXY=http://proxy:8080'
   grep -q '^HTTPS_PROXY=' "$ENV_FILE" || ensure_env_line 'HTTPS_PROXY=http://proxy:8080'
   grep -q '^NO_PROXY='    "$ENV_FILE" || ensure_env_line "NO_PROXY=$DIRECT_DOMAINS"

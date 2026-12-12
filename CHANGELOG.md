@@ -2,6 +2,34 @@
 
 本文件记录各版本的功能变更。
 
+## 2026-12-12
+
+### 新增
+
+- **支持第三种接码接口（api.okotp.com）**
+  - 账号行示例：
+    `lieselotteshackle@gmail.com----https://api.okotp.com/api/order/code?orderItemId=...&sign=...&parseCode=true`
+  - 已收到：`{"code":0,"message":"success","data":{"code":"39821",...}}` → 验证码取 `data.code`
+  - 等待中：`{"code":520,"message":"Waiting for verification code"}` → `520` 登记为等待码
+  - 邮箱失效：`{"code":521,"message":"Email dead"}` → `521` 登记为失效码，文案 `email dead` 兜底
+  - 命令行 / 网页 / Telegram 三端同时生效
+
+### 变更
+
+- **接口文案字段兼容 `msg` 与 `message`**
+  - A/B 系用 `msg`，C 系用 `message`；新增 `payload_msg()` / `payloadMsg()` 统一读取
+  - 失效判定、等待判定、日志与 CSV 的 `msg` 列都走同一函数，以后新增接口不用改逻辑
+- `INVALID_MSG_HINTS` 增加 `email dead` / `email is dead`
+
+### 说明
+
+- C 系的跨域策略是**回显请求的 Origin**（实测 `null`、`http://127.0.0.1:8899`、
+  `https://xinjugg.github.io` 均原样返回），因此 `file://` 双击、局域网、GitHub Pages
+  三种打开方式都能直接读取，无需后端
+- `requestId`（UUID）属元数据，不会被误当成验证码
+- `.env` 的 `NO_PROXY` 增加 `api.okotp.com` / `okotp.com`，`deploy.sh` 的自动补齐列表同步更新
+  （已有 `.env` 不会自动改，需手工加）
+
 ## 2026-12-11
 
 ### 新增

@@ -448,6 +448,7 @@ netsh advfirewall firewall delete rule name="Email Code Monitor (port 8899)"
 rodrigueziuw343@gmail.com----https://api.online-disposablemail.com/api/latest/code?orderId=2128670957729816578
 turnerver273@gmail.com----https://api.online-disposablemail.com/api/latest/code?orderId=2128670957729816579
 WilcoxGertrudis18@outlook.com----https://b2u.me/dNb8Qk
+lieselotteshackle@gmail.com----https://api.okotp.com/api/order/code?orderItemId=2131617281608192000&sign=RWKJh3EQTHdp2yUWg_61e618IuoBWOIlnMTZJynDbDI&parseCode=true
 ```
 
 空行、`#` 开头的注释行、没解析出邮箱或链接的行会自动跳过并提示。
@@ -508,7 +509,7 @@ python email_code_monitor.py accounts.txt --once
 
 ## 判定逻辑
 
-引擎同时适配两类接口，判定规则一致，只有字段名和状态码不同。
+引擎同时适配三类接口，判定规则一致，只有字段名和状态码不同。
 
 ### A 系：`online-disposablemail`（`data.code` 是验证码）
 
@@ -560,33 +561,72 @@ python email_code_monitor.py accounts.txt --once
 > `data.id`（如 `1526-77-Inbox`）是邮件/会话标识，属于元数据，
 > 里面的数字**绝不会**被当成验证码。
 
+### C 系：`api.okotp.com`（`data.code` 是验证码，文案字段叫 `message`）
+
+账号链接形如：
+
+```
+lieselotteshackle@gmail.com----https://api.okotp.com/api/order/code?orderItemId=...&sign=...&parseCode=true
+```
+
+接口返回（等待验证码中，`code` 为 `520`，**没有 `data` 字段**）：
+
+```json
+{"code": 520, "message": "Waiting for verification code", "requestId": "c062834c-..."}
+```
+
+接口返回（已收到验证码，`code` 为 `0`，`data.code` 就是验证码）：
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {"code": "39821", "receiveTimestamp": "1797052850131"},
+  "requestId": "870a134b-..."
+}
+```
+
+接口返回（邮箱已失效，**永久终态**）：
+
+```json
+{"code": 521, "message": "Email dead", "requestId": "3d894495-..."}
+```
+
+> 这一系的文案字段是 **`message`** 而不是 `msg`，解析时两者都认；
+> `requestId` 是 UUID 元数据，不会被当成验证码。
+> 接口跨域策略是**回显任意 Origin**（含 `null`），所以 `file://` 双击、局域网、GitHub Pages
+> 三种打开方式都能直接读，不需要后端。
+
 ### 规则
 
 1. **能签出验证码 = 已收到**，立刻响铃 + 高亮打印，并停止轮询该账号。
 2. **邮箱失效 = 立刻放弃该账号**（状态 `invalid`），不会继续请求，也不会占用进度。
    串行模式下会提示后自动跳到下一个邮箱；并发模式下其他账号照常进行。
-3. 取不到验证码时一律继续轮询：`data` 为空、`code` 为 `401`（A 系）或 `7`（B 系）、
-   msg 含 wait，或 `data` 里暂时只有时间戳/空正文（接口解析尚未完成）都算**等待中**。
+3. 取不到验证码时一律继续轮询：`data` 为空、`code` 为 `401`（A 系）/ `7`（B 系）/ `520`（C 系）、
+   文案含 wait，或 `data` 里暂时只有时间戳/空正文（接口解析尚未完成）都算**等待中**。
 4. 这样可避免「`code` 变 200 但 `data.code` 还是 null」时误报成已收到；
-   同理 B 系 `code` 变 `0` 但 `data.result` 还是 `null` 时也继续等，不算收到。
+   同理 B 系 `code` 变 `0` 但 `data.result` 还是 `null`、C 系 `code` 变 `0` 但 `data.code` 为空时，
+   也都继续等，不算收到。
 5. HTTP 层失败（超时、502 等）→ 记一次错误，下一轮继续重试。
-6. 成功码只作参考、不作判据：A 系 `200`、B 系 `0` 都只是「接口说成功了」，
-   真正判定仍看能否签出验证码 —— 只有 `result`/`code` 真出现数字才停下来。
-7. B 系的等待文案「没有发现匹配的邮件。」只是**这一轮没匹配到**，
-   不是邮箱失效，不会被误判成 `invalid`。
+6. 成功码只作参考、不作判据：A 系 `200`、B/C 系 `0` 都只是「接口说成功了」，
+   真正判定仍看能否签出验证码 —— 只有 `code`/`result` 真出现数字才停下来。
+7. 各家的「等待」文案都**不是**失效信号：B 系「没有发现匹配的邮件。」只是这一轮没匹配到，
+   C 系「Waiting for verification code」同理，都不会被误判成 `invalid`。
+8. 文案字段 `msg`（A/B 系）与 `message`（C 系）由同一个函数读取，展示、日志、失效判定都走它，
+   以后新增接口无论用哪个字段名都不用再改逻辑。
 
-**失效判定依据**：`code` 为 `403`/`404`/`410`，或 `msg` 含
-`no longer valid`、`cannot be used`、`does not exist`、`expired` 等字样。
+**失效判定依据**：`code` 为 `403`/`404`/`410`（A 系）、`521`（C 系），或文案含
+`no longer valid`、`cannot be used`、`does not exist`、`expired`、`email dead` 等字样。
 两个条件任一命中即视为失效，即使接口换了 code 也能兜住。
 （B 系短链本身失效时接口回 `{"code": 404, "msg": "unknown action."}`，同样按失效处理。）
 
 > 失效是**永久**的：重新点开始也不会再请求这些账号，避免浪费配额和时间。
 > 想重试就重新导入账号。
 
-验证码提取优先级：`data.code`（A 系）→ `data.result`（B 系）→ `data` 里的
+验证码提取优先级：`data.code`（A/C 系）→ `data.result`（B 系）→ `data` 里的
 `verificationCode`/`otp`/`pin` 等字段 → `data.content`/`text`/`body` 正文中的数字 →
-`data` 的其它字段 → `msg`。
-`receiveTimestamp`、`orderId`、`id` 等时间/ID 字段会被跳过，绝不会当验证码。
+`data` 的其它字段 → `msg` / `message` 文案。
+`receiveTimestamp`、`orderId`、`id`、`requestId` 等时间/ID 字段会被跳过，绝不会当验证码。
 优先 6 位数字，其次 4/5/7/8 位。`receiveTimestamp`（毫秒）会转换成可读时间一并输出。
 
 ### 以后遇到新接口怎么加
@@ -596,10 +636,11 @@ python email_code_monitor.py accounts.txt --once
 
 | 要改的 | 用途 | 例子 |
 |---|---|---|
-| `CODE_FIELDS` | 验证码可能出现的字段名 | B 系新增了 `result` |
-| `WAITING_API_CODES` | 表示「还在等」的接口 `code` | A 系 `401`、B 系 `7` |
-| `INVALID_API_CODES` / `INVALID_MSG_HINTS` | 表示「永久失效」的 code / 文案 | `403/404/410`、`no longer valid` |
-| `META_FIELDS` | 绝不能当验证码的字段 | `id`、`receiveTimestamp` |
+| `CODE_FIELDS` | 验证码可能出现的字段名 | B 系新增 `result` |
+| `WAITING_API_CODES` | 表示「还在等」的接口 `code` | A 系 `401`、B 系 `7`、C 系 `520` |
+| `INVALID_API_CODES` / `INVALID_MSG_HINTS` | 表示「永久失效」的 code / 文案 | `403/404/410/521`、`email dead` |
+| `META_FIELDS` | 绝不能当验证码的字段 | `id`、`requestId`、`receiveTimestamp` |
+| `payload_msg` / `payloadMsg` | 文案字段名（`msg` 还是 `message`） | C 系新增 `message` |
 
 只要把新接口的返回样本按上表登记，三端（命令行 / 网页 / Telegram）就同时生效，
 不需要改轮询、暂停、重取、导出这些逻辑。
@@ -627,7 +668,7 @@ python email_code_monitor.py accounts.txt --once
 |---|---|
 | `received` | 已收到验证码 |
 | `skipped` | 手动跳过（备注「手动跳过」） |
-| `invalid` | 邮箱已失效（接口返回 403，不再重试） |
+| `invalid` | 邮箱已失效（接口返回 403/521 等失效码，不再重试） |
 | `pending` | 还没轮到（中途退出 / 到达时长上限） |
 | `waiting` | 正在等待（中断时仍在此状态） |
 | `timeout` | 超时或连续失败达到放弃阈值 |
